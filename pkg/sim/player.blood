@@ -113,7 +113,7 @@ priv fn Game.survive(mut g: Game) {
         g.air = std.num.min(g.air + 4, 300)
     }
     if p.y < -8.0 { g.hurt(4.0, .None) }
-    if touches_cactus(g.grid, p) { g.hurt(1.0, .None) }
+    if touches_cactus(g.grid, p) { g.take_hit(1.0, .None) }
     g.regen += 1
     if g.hunger == 20 && g.saturation > 0.0 && g.health < 20.0 {
         if g.regen >= 10 {
@@ -148,6 +148,36 @@ priv fn touches_cactus(g: world.Grid, p: Vec3) -> bool {
     false
 }
 
+/// Points and toughness of everything worn.
+pub fn Game.armor(g: Game) -> (f64, f64) {
+    let points: f64 = 0.0
+    let tough: f64 = 0.0
+    for i in WORN..SLOTS {
+        let (p, t) = core.item.protection(g.slots[i].id)
+        points += p
+        tough += t
+    }
+    (points, tough)
+}
+
+/// Damage that armour softens and that wears it.
+pub fn Game.take_hit(mut g: Game, amount: f64, from: Option<Vec3>) {
+    if g.immune > 0 || g.dead { return }
+    let (p, t) = g.armor()
+    let guard = std.f64.min(std.f64.max(p / 5.0, p - 4.0 * amount / (t + 8.0)), 20.0)
+    for i in WORN..SLOTS {
+        let s = g.slots[i]
+        if s.n == 0 { continue }
+        s.dmg += std.f64.max(amount / 4.0, 1.0).to_u16()
+        if s.dmg >= core.item.durability(s.id) {
+            s = core.item.Stack {}
+            g.sound(SND_SNAP, 0, g.body.pos)
+        }
+        g.slots[i] = s
+    }
+    g.hurt(amount * (1.0 - guard / 25.0), from)
+}
+
 /// Damage the player, with knockback away from `from`.
 pub fn Game.hurt(mut g: Game, amount: f64, from: Option<Vec3>) {
     if g.immune > 0 || g.dead || amount <= 0.0 { return }
@@ -160,7 +190,8 @@ pub fn Game.hurt(mut g: Game, amount: f64, from: Option<Vec3>) {
     if g.health > 0.0 { return }
     g.dead = true
     g.close_screen()
-    for i in 0..GRID {
+    for i in 0..SLOTS {
+        if i >= GRID && i < WORN { continue }
         let a = g.rng.unit() * 0.3 - 0.15
         let b = g.rng.unit() * 0.3 - 0.15
         g.drop_at(Vec3 { x: g.body.pos.x, y: g.body.pos.y + 1.0, z: g.body.pos.z }, Vec3 { x: a, y: 0.2, z: b }, g.slots[i], 40)
@@ -387,6 +418,16 @@ priv fn Game.use_item(mut g: Game) {
     }
     if s.n > 0 && (s.id == core.item.BUCKET || s.id == core.item.WATER_BUCKET) {
         if clicked { g.use_bucket(s) }
+        g.eating = 0
+        return
+    }
+    if s.n > 0 && core.item.is_armor(s.id) {
+        if clicked {
+            let to = WORN + core.item.piece(s.id)
+            g.slots[g.selected] = g.slots[to]
+            g.slots[to] = s
+            g.sound(SND_PICKUP, 0, g.body.pos)
+        }
         g.eating = 0
         return
     }

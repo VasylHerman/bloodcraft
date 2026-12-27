@@ -426,6 +426,24 @@ test "sheep drop wool" {
     }
 }
 
+test "version 4 saves still load" {
+    let g = arena()
+    g.bed = .Some(Cell { x: 3, y: 11, z: 4 })
+    g.mobs.clear()
+    g.mobs.push(Mob.new(PIG, Vec3 { x: 20.5, y: 11.0, z: 30.5 }))
+    g.drops.clear()
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    // version 4 had no armour words between the bed and the counts
+    let v = Vec.filled<u32>(n - 4, 0)
+    let cut = n - MOB_WORDS - 6
+    for i in 0..n - 4 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
+    v[0] = 4
+    let h = Game.new(1, 2)
+    h.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
+    assert h.load(v) && h.bed == g.bed && h.mobs.len() == 1 && h.mobs[0].kind == PIG && h.slots[WORN].n == 0
+}
+
 test "sheep live on grass by day" {
     let g = arena()
     assert !g.may_spawn(SHEEP, 20, 11, 20)
@@ -433,6 +451,87 @@ test "sheep live on grass by day" {
     assert g.may_spawn(SHEEP, 20, 11, 20)
     g.time = 18000
     assert !g.may_spawn(SHEEP, 20, 11, 20)
+}
+
+test "armour recipes" {
+    for (id, tier) in [(core.item.IRON, 0u8), (core.item.GOLD, 4), (core.item.DIAMOND, 8)] {
+        let m = id
+        let first = core.item.ARMOR + tier
+        assert craft(grid_of([[m, m, m], [m, 0, m], [0, 0, 0]])) == core.item.Stack { id: first, n: 1 }
+        assert craft(grid_of([[m, 0, m], [m, m, m], [m, m, m]])).id == first + 1
+        assert craft(grid_of([[m, m, m], [m, 0, m], [m, 0, m]])).id == first + 2
+        assert craft(grid_of([[0, 0, 0], [m, 0, m], [m, 0, m]])).id == first + 3
+    }
+}
+
+test "armour softens hits" {
+    let g = arena()
+    g.mobs.clear()
+    g.take_hit(3.0, .None)
+    assert near(g.health, 17.0, 0.000001)
+    for i in 0..4u8 { g.slots[WORN + i.to_u64()] = core.item.Stack { id: core.item.ARMOR + i, n: 1 } }
+    // 15 points: 15 - 4 * 3 / 8 = 13.5, so 46% gets through
+    assert g.armor().0 == 15.0
+    g.health = 20.0
+    g.immune = 0
+    g.take_hit(3.0, .None)
+    assert near(g.health, 20.0 - 3.0 * 0.46, 0.000001) && g.slots[WORN].dmg == 1
+    for i in 0..4u8 { g.slots[WORN + i.to_u64()] = core.item.Stack { id: core.item.ARMOR + 8 + i, n: 1 } }
+    g.health = 20.0
+    g.immune = 0
+    g.take_hit(3.0, .None)
+    assert near(g.health, 20.0 - 3.0 * (1.0 - 19.25 / 25.0), 0.000001)
+    // falls ignore it
+    g.health = 20.0
+    g.immune = 0
+    g.hurt(5.0, .None)
+    assert g.health == 15.0
+}
+
+test "armour goes on" {
+    let g = arena()
+    let cap = core.item.Stack { id: core.item.ARMOR, n: 1, dmg: 9 }
+    let boots = core.item.Stack { id: core.item.ARMOR + 11, n: 1 }
+    g.slots[0] = cap
+    g.pitch = 1.0
+    g.pressed = USE
+    g.tick()
+    assert g.slots[0].n == 0 && g.slots[WORN] == cap
+    g.open_screen(POCKET)
+    g.held = boots
+    g.click(WORN, 0)
+    assert g.held == boots && g.slots[WORN] == cap
+    g.click(WORN + 3, 0)
+    assert g.held.n == 0 && g.slots[WORN + 3] == boots
+    g.click(WORN, 2)
+    assert g.slots[0] == cap && g.slots[WORN].n == 0
+    g.click(0, 2)
+    assert g.slots[WORN] == cap
+    // stays on through closing, chests and saving
+    g.close_screen()
+    assert g.open_chest_at(24, 11, 22)
+    g.click(WORN, 0)
+    assert g.held.n == 0
+    g.close_screen()
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    let h = Game.new(1, 2)
+    assert h.load(w.view_of()[0..n]) && h.slots[WORN] == cap && h.slots[WORN + 3] == boots
+}
+
+test "armour wears out" {
+    let g = arena()
+    g.slots[WORN + 3] = core.item.Stack { id: core.item.ARMOR + 7, n: 1, dmg: 89 }
+    g.take_hit(1.0, .None)
+    assert g.slots[WORN + 3].dmg == 90
+    g.immune = 0
+    g.take_hit(1.0, .None)
+    assert g.slots[WORN + 3].n == 0
+    g.slots[WORN + 1] = core.item.Stack { id: core.item.ARMOR + 9, n: 1 }
+    g.drops.clear()
+    g.immune = 0
+    g.take_hit(1000.0, .None)
+    assert g.dead && g.slots[WORN + 1].n == 0 && g.drops.len() == 1
 }
 
 test "infinite source" {
@@ -701,7 +800,7 @@ test "chests keep their items through closing, saving and breaking" {
     g.click(0, 2)
     assert g.slots[0].n == 0 && g.slots[BOX_SLOTS].n == 40
     g.click(1, 0)
-    g.click(SLOTS - 1, 0)
+    g.click(WORN - 1, 0)
     g.close_screen()
     assert g.slots[BOX_SLOTS].n == 0 && g.chests.len() == 1
 
@@ -732,10 +831,10 @@ test "version 1 saves still load" {
     g.furnaces.push(Furnace { x: -5, y: 11, z: 9, burn: 44 })
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    // version 1 had no chest count, bed, mobs or drops
+    // version 1 had no chest count, bed, armour, mobs or drops
     w[0] = 1
     let h = Game.new(1, 2)
-    assert h.load(w.view_of()[0..n - 6])
+    assert h.load(w.view_of()[0..n - 10])
     assert h.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
 
@@ -941,7 +1040,7 @@ test "mobs and drops survive a save" {
 }
 
 test "the largest save fits its buffer" {
-    assert FIXED + 1 + MAX_FURNACES * FURNACE_WORDS + 1 + MAX_CHESTS * CHEST_WORDS + 5 + MAX_MOBS * MOB_WORDS + MAX_DROPS * DROP_WORDS <= SAVE_WORDS
+    assert FIXED + 1 + MAX_FURNACES * FURNACE_WORDS + 1 + MAX_CHESTS * CHEST_WORDS + 5 + MAX_MOBS * MOB_WORDS + MAX_DROPS * DROP_WORDS + 4 <= SAVE_WORDS
 }
 
 /// Damaged saves must be refused or loaded, never crash.

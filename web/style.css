@@ -11,10 +11,12 @@ canvas#gl{width:100%;height:100%;display:block;touch-action:none}
 .slot u{position:absolute;left:8%;bottom:2px;height:3px;width:0;background:#7d4}
 #bar .on{border-color:#fff;background:rgb(255 255 255/.18)}
 #stats{position:absolute;left:50%;bottom:calc(66px + env(safe-area-inset-bottom));width:396px;max-width:96vw;transform:translateX(-50%);display:flex;justify-content:space-between;align-items:flex-end}
-.pips{display:flex;gap:2px}#right{display:flex;flex-direction:column;gap:3px}#hunger,#air{flex-direction:row-reverse}
+.pips{display:flex;gap:2px}#left,#right{display:flex;flex-direction:column;gap:3px}#hunger,#air{flex-direction:row-reverse}
 .pips i{width:16px;height:16px;background:rgb(0 0 0/.6);display:flex}.pips b{height:100%}
 #health i{clip-path:polygon(50% 100%,0 48%,0 18%,20% 2%,38% 2%,50% 16%,62% 2%,80% 2%,100% 18%,100% 48%)}#health b{background:#e03a3a}
 #hunger i{clip-path:polygon(30% 0,75% 0,100% 28%,100% 62%,70% 85%,42% 78%,18% 100%,0 84%,22% 60%,12% 30%);flex-direction:row-reverse}#hunger b{background:#c8873c}
+#armor i{clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%)}#armor b{background:#c3cad6}
+.worn .slot:not(.full)::before{content:attr(data-hint);position:absolute;inset:0;display:grid;place-items:center;font-size:11px;opacity:.45}
 #air i{border-radius:50%;overflow:hidden;flex-direction:row-reverse}#air b{background:#6cc4f0}
 #label{position:absolute;left:0;right:0;bottom:96px;text-align:center;text-shadow:0 1px 2px #000;opacity:0;transition:opacity .3s}#label.on{opacity:1}
 #hand{position:absolute;right:9vw;bottom:-14px;width:min(24vw,190px);aspect-ratio:1;background:center/contain no-repeat;image-rendering:pixelated;transform:rotate(-14deg)}

@@ -5,7 +5,10 @@ const NAMES = {
   64: 'Stick', 65: 'Coal', 66: 'Iron ingot', 67: 'Gold ingot', 68: 'Diamond', 69: 'Apple', 70: 'Raw pork', 71: 'Cooked pork', 72: 'Rotten meat', 73: 'Bucket', 74: 'Water bucket', 75: 'Raw mutton', 76: 'Cooked mutton',
 }
 const TIERS = ['Wooden', 'Stone', 'Iron', 'Golden', 'Diamond'], CLASSES = ['pickaxe', 'shovel', 'axe', 'sword']
-export const nameOf = (id) => id >= 80 && id < 100 ? `${TIERS[id - 80 >> 2]} ${CLASSES[id - 80 & 3]}` : NAMES[id] ?? ''
+const METALS = ['Iron', 'Golden', 'Diamond'], PIECES = ['helmet', 'chestplate', 'leggings', 'boots']
+// armour slots sit after the other words
+const word = (i) => i < 76 ? 16 + i : 24 + i
+export const nameOf = (id) => id >= 100 && id < 112 ? `${METALS[id - 100 >> 2]} ${PIECES[id - 100 & 3]}` : id >= 80 && id < 100 ? `${TIERS[id - 80 >> 2]} ${CLASSES[id - 80 & 3]}` : NAMES[id] ?? ''
 const $ = (id) => document.getElementById(id)
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i)
 const NOTES = ['', 'Respawn point set. You can only sleep at night.', 'You cannot sleep now, zombies are near.', 'Your bed is gone.']
@@ -30,12 +33,12 @@ export function createUi({ tiles, items, act }) {
     e.children[0].style.backgroundImage = n ? icon(id) : ''
     e.children[1].textContent = n > 1 ? n : ''
     e.children[2].style.width = n && max && dmg ? `${Math.max(4, (1 - dmg / max) * 84)}%` : '0'
-    e.title = n ? nameOf(id) : ''
+    e.title = n ? nameOf(id) : ''; e.classList.toggle('full', n > 0)
   }
 
   const bar = range(0, 9).map((i) => { const e = slot(); e.dataset.pick = i; $('bar').append(e); return e })
   const pips = (id) => range(0, 10).map(() => { const e = document.createElement('i'), f = document.createElement('b'); e.append(f); $(id).append(e); return f })
-  const hearts = pips('health'), food = pips('hunger'), bubbles = pips('air')
+  const hearts = pips('health'), food = pips('hunger'), bubbles = pips('air'), shields = pips('armor')
   const fill = (list, v, was) => { if (v !== was) list.forEach((p, i) => { p.style.width = `${Math.max(0, Math.min(2, v - i * 2)) * 50}%` }) }
 
   const cells = new Map()
@@ -51,6 +54,7 @@ export function createUi({ tiles, items, act }) {
     } else if (screen === 4) top.append(group('w9', range(49, 76)))
     else {
       const arrow = document.createElement('span'); arrow.textContent = '→'
+      if (screen === 1) { const worn = group('w2 worn', range(76, 80)); [...worn.children].forEach((e, i) => { e.dataset.hint = ['head', 'body', 'legs', 'feet'][i] }); top.append(worn) }
       top.append(screen === 2 ? group('w3', range(36, 45)) : group('w2', [36, 37, 39, 40]), arrow, group('w1', [45]))
     }
     p.append(top, group('w9', range(9, 36)), group('w9 hot', range(0, 9)))
@@ -73,8 +77,9 @@ export function createUi({ tiles, items, act }) {
 
   let last = {}, label = 0
   function show(h, view) {
-    const v = { health: h[0], hunger: h[1], air: Math.ceil(h[2] / 15), selected: h[3], screen: h[4], dead: h[5] }
+    const v = { health: h[0], hunger: h[1], air: Math.ceil(h[2] / 15), selected: h[3], screen: h[4], dead: h[5], armor: h[97] }
     fill(hearts, v.health, last.health); fill(food, v.hunger, last.hunger); fill(bubbles, v.air, last.air)
+    fill(shields, v.armor, last.armor); if (v.armor !== last.armor) $('armor').hidden = !v.armor
     if (v.air !== last.air) $('air').hidden = v.air >= 20
     for (let i = 0; i < 9; i++) paint(bar[i], h[16 + i])
     const id = h[16 + v.selected] & 255
@@ -86,7 +91,7 @@ export function createUi({ tiles, items, act }) {
     v.id = id
     if (v.screen !== last.screen) { $('screen').hidden = !v.screen; if (v.screen) layout(v.screen) }
     if (v.screen) {
-      for (const [i, e] of cells) paint(e, h[16 + i])
+      for (const [i, e] of cells) paint(e, h[word(i)])
       paint(held, h[6])
       if (v.screen === 3) { $('burn').style.setProperty('--v', h[7] / 1000); $('cook').style.setProperty('--v', h[8] / 1000) }
     }

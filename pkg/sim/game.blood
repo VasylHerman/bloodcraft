@@ -83,7 +83,7 @@ pub struct Game {
     pub charge: u32 = 100
 
     pub selected: u64 = 0
-    pub slots: [core.item.Stack; 76] = [core.item.Stack {}; 76]
+    pub slots: [core.item.Stack; 80] = [core.item.Stack {}; 80]
     pub held: core.item.Stack = core.item.Stack {}
     pub screen: u32 = 0
     pub open_furnace: u64 = 0

@@ -8,7 +8,7 @@ import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
-const TICK = 50, HUD = 100, BOXES = 512, SAVE = 49152, ENCODED = 34825
+const TICK = 50, HUD = 104, BOXES = 512, SAVE = 49152, ENCODED = 34825
 const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6 }
 try { Object.assign(settings, JSON.parse(localStorage.getItem('bloodcraft') ?? '{}')) } catch { /* unreadable settings */ }
 const radius = Math.max(3, Math.min(12, Math.round(Number(q.get('rd') ?? settings.radius)) || 8))

@@ -19,23 +19,40 @@ pub const LAST: u8 = 76
 /// `TOOL + tier * 4 + class`; tiers are wood, stone, iron, gold, diamond.
 pub const TOOL: u8 = 80
 pub const TOOL_END: u8 = 100
+/// `ARMOR + tier * 4 + piece`; tiers are iron, gold, diamond, pieces go from head to feet.
+pub const ARMOR: u8 = 100
+pub const ARMOR_END: u8 = 112
 
 @derive(Copy, Eq, Show)
 pub struct Stack { pub id: u8 = 0, pub n: u8 = 0, pub dmg: u16 = 0 }
 
 pub fn is_tool(id: u8) -> bool { id >= TOOL && id < TOOL_END }
+pub fn is_armor(id: u8) -> bool { id >= ARMOR && id < ARMOR_END }
+/// Has durability, so never stacks.
+pub fn wears(id: u8) -> bool { id >= TOOL && id < ARMOR_END }
+pub fn piece(id: u8) -> u64 { ((id - ARMOR) % 4).to_u64() }
 pub fn tool_class(id: u8) -> u8 { if is_tool(id) { (id - TOOL) % 4 } else { core.block.NO_TOOL } }
 pub fn tool_tier(id: u8) -> u64 { if is_tool(id) { ((id - TOOL) / 4).to_u64() } else { 0 } }
-pub fn max_stack(id: u8) -> u8 { if is_tool(id) || id == WATER_BUCKET { 1 } else if id == BUCKET { 16 } else { 64 } }
+pub fn max_stack(id: u8) -> u8 { if wears(id) || id == WATER_BUCKET { 1 } else if id == BUCKET { 16 } else { 64 } }
 
 priv const SPEED: [f64; 5] = [2.0, 4.0, 6.0, 12.0, 8.0]
 priv const LEVEL: [u8; 5] = [1, 2, 3, 1, 4]
 priv const USES: [u16; 5] = [59, 131, 250, 32, 1561]
+priv const POINTS: [f64; 12] = [2.0, 6.0, 5.0, 2.0, 2.0, 5.0, 3.0, 1.0, 3.0, 8.0, 6.0, 3.0]
+priv const PIECE_USES: [u16; 4] = [11, 16, 15, 13]
+priv const ARMOR_USES: [u16; 3] = [15, 7, 33]
 priv const SWORD_DAMAGE: [f64; 5] = [4.0, 5.0, 6.0, 4.0, 7.0]
 
 pub fn speed(id: u8) -> f64 { SPEED[tool_tier(id)] }
 pub fn harvest_level(id: u8) -> u8 { if is_tool(id) { LEVEL[tool_tier(id)] } else { 0 } }
-pub fn durability(id: u8) -> u16 { USES[tool_tier(id)] }
+pub fn durability(id: u8) -> u16 { if is_armor(id) { PIECE_USES[piece(id)] * ARMOR_USES[((id - ARMOR) / 4).to_u64()] } else { USES[tool_tier(id)] } }
+
+/// Armour points and toughness.
+pub fn protection(id: u8) -> (f64, f64) {
+    if !is_armor(id) { return (0.0, 0.0) }
+    let tier = ((id - ARMOR) / 4).to_u64()
+    (POINTS[tier * 4 + piece(id)], if tier == 2 { 2.0 } else { 0.0 })
+}
 
 pub fn attack_damage(id: u8) -> f64 {
     if !is_tool(id) { return 1.0 }

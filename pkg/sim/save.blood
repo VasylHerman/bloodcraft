@@ -1,8 +1,8 @@
 /// Player save: a flat list of words. Chunks are saved separately by `world.encode`.
 namespace sim
 
-/// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops.
-const SAVE_VERSION: u32 = 4
+/// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops, 5 armour after the bed.
+const SAVE_VERSION: u32 = 5
 const STACKS: u64 = 45
 const FIXED: u64 = 65
 const FURNACE_WORDS: u64 = 9
@@ -31,7 +31,7 @@ priv fn sane(p: Vec3) -> bool { p.x.abs() < 30000000.0 && p.z.abs() < 30000000.0
 
 priv fn unpack(w: u32) -> core.item.Stack {
     let s = core.item.Stack { id: w.to_u8(), n: (w >> 8).to_u8(), dmg: (w >> 16).to_u16() }
-    let known = (s.id > 0 && s.id < core.block.COUNT) || (s.id >= 64 && s.id <= core.item.LAST) || core.item.is_tool(s.id)
+    let known = (s.id > 0 && s.id < core.block.COUNT) || (s.id >= 64 && s.id <= core.item.LAST) || core.item.wears(s.id)
     if !known || s.n == 0 || s.n > core.item.max_stack(s.id) { core.item.Stack {} } else { s }
 }
 
@@ -81,6 +81,10 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
     out[at + 1] = c.y.to_u32()
     out[at + 2] = c.z.to_u32()
     at += 3
+    for i in WORN..SLOTS {
+        out[at] = pack(g.slots[i])
+        at += 1
+    }
     let counts = at
     at += 2
     let mobs: u32 = 0
@@ -122,7 +126,7 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     }
     if boxes > MAX_CHESTS { return false }
     let after = end + boxes * CHEST_WORDS
-    let rest: u64 = if d[0] >= 3 { 3 } else { 0 }
+    let rest: u64 = if d[0] >= 5 { 7 } else if d[0] >= 3 { 3 } else { 0 }
     let living = after + rest
     let mobs: u64 = 0
     let drops: u64 = 0
@@ -155,6 +159,10 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     if rest > 0 && d[after + 1].to_i32() >= 0 { g.bed = .Some(Cell { x: d[after].to_i32(), y: d[after + 1].to_i32(), z: d[after + 2].to_i32() }) }
     // items left in the grid or the hand go back
     g.close_screen()
+    for i in 0..4u64 {
+        let s = if d[0] >= 5 { unpack(d[after + 3 + i]) } else { core.item.Stack {} }
+        g.slots[WORN + i] = if fits(s.id, WORN + i) { s } else { core.item.Stack {} }
+    }
     g.chests.clear()
     for i in 0..boxes {
         let at = end + i * CHEST_WORDS

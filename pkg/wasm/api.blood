@@ -166,8 +166,8 @@ pub fn bc_load(h: u64, data: [u32]) -> bool {
 pub fn bc_items(mut out: [u32]) {
     for i in 0..out.len() {
         let id = i.to_u8()
-        let known = (i > 0 && id < core.block.COUNT) || (i >= 64 && id <= core.item.LAST) || core.item.is_tool(id)
-        out[i] = if known { mesh.art.icon(id) | (if core.item.is_tool(id) { core.item.durability(id).to_u32() << 16 } else { 0 }) } else { 0 }
+        let known = (i > 0 && id < core.block.COUNT) || (i >= 64 && id <= core.item.LAST) || core.item.wears(id)
+        out[i] = if known { mesh.art.icon(id) | (if core.item.wears(id) { core.item.durability(id).to_u32() << 16 } else { 0 }) } else { 0 }
     }
 }
 

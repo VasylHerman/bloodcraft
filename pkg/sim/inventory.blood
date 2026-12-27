@@ -1,14 +1,15 @@
 /// Slots, recipes and furnaces.
 ///
 /// Slot numbers: 0..=8 hotbar, 9..=35 storage, 36..=44 crafting grid, 45 result,
-/// 46 furnace input, 47 fuel, 48 furnace output.
+/// 46 furnace input, 47 fuel, 48 furnace output, 49..=75 chest, 76..=79 armour from head to feet.
 namespace sim
 
 pub const GRID: u64 = 36
 pub const RESULT: u64 = 45
 pub const SMELT: u64 = 46
 pub const BOX_SLOTS: u64 = 49
-pub const SLOTS: u64 = 76
+pub const WORN: u64 = 76
+pub const SLOTS: u64 = 80
 
 pub const CLOSED: u32 = 0
 pub const POCKET: u32 = 1
@@ -67,6 +68,14 @@ const TOOLS: [Recipe; 4] = [
     Recipe { w: 1, h: 3, cells: [1, 1, S, 0, 0, 0, 0, 0, 0], out: 3, n: 1 },
 ]
 
+/// Armour patterns with 1 for the material, head to feet.
+const ARMORS: [Recipe; 4] = [
+    Recipe { w: 3, h: 2, cells: [1, 1, 1, 1, 0, 1, 0, 0, 0], out: 0, n: 1 },
+    Recipe { w: 3, h: 3, cells: [1, 0, 1, 1, 1, 1, 1, 1, 1], out: 1, n: 1 },
+    Recipe { w: 3, h: 3, cells: [1, 1, 1, 1, 0, 1, 1, 0, 1], out: 2, n: 1 },
+    Recipe { w: 3, h: 2, cells: [1, 0, 1, 1, 0, 1, 0, 0, 0], out: 3, n: 1 },
+]
+
 priv fn matches(r: Recipe, grid: [u8; 9], x0: u64, y0: u64, w: u64, h: u64, material: u8) -> bool {
     if r.w != w || r.h != h { return false }
     for flip in [false, true] {
@@ -105,6 +114,11 @@ pub fn craft(grid: [u8; 9]) -> core.item.Stack {
             if matches(r, grid, x0, y0, w, h, MATERIALS[t]) { return core.item.Stack { id: core.item.TOOL + t.to_u8() * 4 + r.out, n: 1 } }
         }
     }
+    for t in 0..3u64 {
+        for r in ARMORS {
+            if matches(r, grid, x0, y0, w, h, MATERIALS[t + 2]) { return core.item.Stack { id: core.item.ARMOR + t.to_u8() * 4 + r.out, n: 1 } }
+        }
+    }
     core.item.Stack {}
 }
 
@@ -112,7 +126,7 @@ pub fn craft(grid: [u8; 9]) -> core.item.Stack {
 pub fn pour(mut from: core.item.Stack, mut to: core.item.Stack, most: u8) {
     if from.n == 0 { return }
     if to.n == 0 { to = core.item.Stack { id: from.id, n: 0, dmg: from.dmg } }
-    if to.id != from.id || (to.n > 0 && core.item.is_tool(to.id)) { return }
+    if to.id != from.id || (to.n > 0 && core.item.wears(to.id)) { return }
     let n = std.num.min(std.num.min(from.n, most), core.item.max_stack(to.id) - to.n)
     to.n += n
     from.n -= n
@@ -156,7 +170,8 @@ priv fn Game.shows(g: Game, slot: u64) -> bool {
     if slot < RESULT { return g.screen == TABLE || (g.screen == POCKET && (slot - GRID) % 3 < 2 && slot < GRID + 6) }
     if slot == RESULT { return g.screen == TABLE || g.screen == POCKET }
     if slot < BOX_SLOTS { return g.screen == FURNACE }
-    g.screen == CHEST
+    if slot < WORN { return g.screen == CHEST }
+    g.screen == POCKET
 }
 
 priv fn Game.load_furnace(mut g: Game) { if g.open_furnace < g.furnaces.len() { for i in 0..3u64 { g.slots[SMELT + i] = g.furnaces[g.open_furnace].slots[i] } } }
@@ -189,9 +204,12 @@ pub fn Game.open_chest_at(mut g: Game, x: i32, y: i32, z: i32) -> bool {
     true
 }
 
+pub fn fits(id: u8, slot: u64) -> bool { core.item.is_armor(id) && core.item.piece(id) == slot - WORN }
+
 /// Left click (0), right click (1) or shift click (2) on a slot.
 pub fn Game.click(mut g: Game, slot: u64, how: u32) {
     if slot >= SLOTS || !g.shows(slot) { return }
+    if slot >= WORN && how != 2 && g.held.n > 0 && !fits(g.held.id, slot) { return }
     if g.screen == FURNACE { g.load_furnace() }
     let s = g.slots[slot]
     if slot == RESULT {
@@ -211,7 +229,7 @@ pub fn Game.click(mut g: Game, slot: u64, how: u32) {
             pour(mut s, mut g.held, s.n - s.n / 2)
             g.slots[slot] = s
         }
-    } else if s.n > 0 && (s.id != g.held.id || core.item.is_tool(s.id)) {
+    } else if s.n > 0 && (s.id != g.held.id || core.item.wears(s.id)) {
         g.slots[slot] = g.held
         g.held = s
     } else {
@@ -238,7 +256,7 @@ priv fn Game.click_result(mut g: Game, how: u32) {
         let room: u32 = 0
         for i in 0..GRID {
             let t = g.slots[i]
-            if t.n == 0 { room += core.item.max_stack(id).to_u32() } else if t.id == id && !core.item.is_tool(id) { room += (64 - t.n).to_u32() }
+            if t.n == 0 { room += core.item.max_stack(id).to_u32() } else if t.id == id && !core.item.wears(id) { room += (64 - t.n).to_u32() }
         }
         if room < s.n.to_u32() { return }
         g.give(mut s, 0, 35)
@@ -256,8 +274,12 @@ priv fn Game.quick_move(mut g: Game, slot: u64) {
         if g.screen == FURNACE {
             if core.item.smelt(s.id) != 0 { g.give(mut s, SMELT, SMELT) } else if core.item.fuel(s.id) > 0 { g.give(mut s, SMELT + 1, SMELT + 1) }
         }
+        if g.screen == POCKET && core.item.is_armor(s.id) {
+            let to = WORN + core.item.piece(s.id)
+            g.give(mut s, to, to)
+        }
         if g.screen == CHEST {
-            g.give(mut s, BOX_SLOTS, SLOTS - 1)
+            g.give(mut s, BOX_SLOTS, WORN - 1)
         } else if slot < 9 { g.give(mut s, 9, 35) } else { g.give(mut s, 0, 8) }
     }
     if s.n > 0 { g.slots[slot] = s }
@@ -286,7 +308,7 @@ pub fn Game.close_screen(mut g: Game) {
     g.held = core.item.Stack {}
     g.give(mut h, 0, 35)
     if h.n > 0 { g.throw(h) }
-    for i in RESULT..SLOTS { g.slots[i] = core.item.Stack {} }
+    for i in RESULT..WORN { g.slots[i] = core.item.Stack {} }
     g.screen = CLOSED
 }
 
