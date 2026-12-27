@@ -1,4 +1,5 @@
-/// Loaded voxels: a torus of `2^bits` chunks a side, indexed `z | x | y` with y contiguous.
+/// Loaded voxels in slots of one chunk each, indexed `slot | z | x | y` with y contiguous.
+/// A window finds slots by wrapping coordinates; a pool looks them up, so its chunks may lie anywhere.
 /// Unloaded cells hold `VOID` (solid, opaque), so physics, light and fluids need no load checks.
 namespace world
 
@@ -9,10 +10,14 @@ pub const LOADED: u8 = 2
 pub const PAD: u64 = 18
 pub const PAD_CELLS: u64 = 5832
 
+@derive(Copy)
+pub struct Edit { pub x: i32, pub y: i32, pub z: i32, pub b: u8 }
+
 pub struct Grid {
-    pub bits: u32
-    /// Mask of one horizontal cell coordinate.
-    pub m: u32
+    /// Side of a window as a power of two; 0 for a pool.
+    bits: u32
+    /// Mask of a chunk coordinate, or of the pool's table.
+    k: u32
     pub blocks: Vec<u8>
     /// `sky << 4 | block`
     pub light: Vec<u8>
@@ -22,15 +27,23 @@ pub struct Grid {
     pub edited: Vec<u8>
     /// One bit per section that needs a mesh.
     pub dirty: Vec<u16>
+    /// Slots at -x +x -z +z of each slot.
+    beside: Vec<u32>
+    /// Pool only: slot numbers by hashed position, 0 for none.
+    table: Vec<u32>
+    /// Pool only.
+    free: Vec<u32>
+    /// Changes since the reader last cleared them, when asked for.
+    pub log: Vec<Edit>
+    pub logging: bool = false
     add: Vec<u32>
     rem: Vec<u32>
 }
 
-pub fn Grid.new(bits: u32) -> Grid requires bits >= 2 && bits <= 5 {
-    let slots = 1u64 << (2 * bits).to_u64()
+priv fn with_slots(bits: u32, k: u32, slots: u64) -> Grid {
     Grid {
         bits,
-        m: (16 << bits) - 1,
+        k,
         blocks: Vec.filled<u8>(slots * CHUNK_CELLS, core.block.VOID),
         light: Vec.filled<u8>(slots * CHUNK_CELLS, 0),
         cx: Vec.filled<i32>(slots, 0),
@@ -38,21 +51,90 @@ pub fn Grid.new(bits: u32) -> Grid requires bits >= 2 && bits <= 5 {
         state: Vec.filled<u8>(slots, EMPTY),
         edited: Vec.filled<u8>(slots, 0),
         dirty: Vec.filled<u16>(slots, 0),
+        beside: Vec.filled<u32>(slots * 4, 0),
+        table: [],
+        free: [],
+        log: [],
         add: Vec.with_capacity<u32>(65536),
         rem: Vec.with_capacity<u32>(65536),
     }
 }
 
+/// A window of `2^bits` chunks a side.
+pub fn Grid.new(bits: u32) -> Grid requires bits >= 2 && bits <= 5 {
+    let side = 1u32 << bits
+    let g = with_slots(bits, side - 1, (side * side).to_u64())
+    for z in 0..side {
+        for x in 0..side {
+            let at = ((z * side + x) * 4).to_u64()
+            g.beside[at] = z * side + (x + side - 1) % side
+            g.beside[at + 1] = z * side + (x + 1) % side
+            g.beside[at + 2] = (z + side - 1) % side * side + x
+            g.beside[at + 3] = (z + 1) % side * side + x
+        }
+    }
+    g
+}
+
+/// Room for `chunks` chunks anywhere in the world. Slot 0 stays void and stands for all the rest.
+pub fn Grid.pooled(chunks: u64) -> Grid requires chunks > 0 && chunks < 4096 {
+    let g = with_slots(0, 8191, chunks + 1)
+    g.table = Vec.filled<u32>(8192, 0)
+    for i in 0..chunks { g.free.push((chunks - i).to_u32()) }
+    g
+}
+
+priv fn Grid.find(g: Grid, cx: i32, cz: i32) -> u64 {
+    let h = core.hash3(0, cx, 0, cz) & g.k
+    while true {
+        let s = g.table[h.to_u64()].to_u64()
+        if s == 0 || (g.cx[s] == cx && g.cz[s] == cz) { return s }
+        h = (h + 1) & g.k
+    }
+    0
+}
+
+/// Where a chunk is or, in a window, would be. In a pool 0 if it is nowhere.
 @inline(always)
-pub fn Grid.slot(g: Grid, cx: i32, cz: i32) -> u64 {
-    let k = g.m >> 4
-    (((cz.to_u32() & k) << g.bits) | (cx.to_u32() & k)).to_u64()
+pub fn Grid.slot(g: Grid, cx: i32, cz: i32) -> u64 { if g.bits == 0 { g.find(cx, cz) } else { (((cz.to_u32() & g.k) << g.bits) | (cx.to_u32() & g.k)).to_u64() } }
+
+priv fn Grid.enter(mut g: Grid, s: u64) {
+    let h = core.hash3(0, g.cx[s], 0, g.cz[s]) & g.k
+    while g.table[h.to_u64()] != 0 { h = (h + 1) & g.k }
+    g.table[h.to_u64()] = s.to_u32()
+}
+
+/// Reserve a slot for a chunk about to arrive. False if it has one or there is no room.
+pub fn Grid.claim(mut g: Grid, cx: i32, cz: i32) -> bool {
+    let s = g.slot(cx, cz)
+    if g.bits == 0 {
+        if s != 0 { return false }
+        if g.free.is_empty() { return false }
+        s = g.free[g.free.len() - 1].to_u64()
+        g.free.truncate(g.free.len() - 1)
+    } else if g.state[s] != EMPTY { return false }
+    g.state[s] = PENDING
+    g.cx[s] = cx
+    g.cz[s] = cz
+    if g.bits == 0 {
+        g.enter(s)
+        for d in 0..4u64 {
+            let n = g.find(cx + [-1i32, 1, 0, 0][d], cz + [0i32, 0, -1, 1][d])
+            g.beside[s * 4 + d] = n.to_u32()
+            if n != 0 { g.beside[n * 4 + (d ^ 1)] = s.to_u32() }
+        }
+    }
+    true
+}
+
+/// Whether a chunk was claimed and has not arrived.
+pub fn Grid.is_pending(g: Grid, cx: i32, cz: i32) -> bool {
+    let s = g.slot(cx, cz)
+    g.state[s] == PENDING && g.cx[s] == cx && g.cz[s] == cz
 }
 
 @inline(always)
-pub fn Grid.index(g: Grid, x: i32, y: i32, z: i32) -> u64 {
-    (((z.to_u32() & g.m) << (g.bits + 11)) | ((x.to_u32() & g.m) << 7) | y.to_u32()).to_u64()
-}
+pub fn Grid.index(g: Grid, x: i32, y: i32, z: i32) -> u64 { (g.slot(x >> 4, z >> 4) << 15) | (((z.to_u32() & 15) << 11) | ((x.to_u32() & 15) << 7) | y.to_u32()).to_u64() }
 
 pub fn Grid.is_loaded(g: Grid, cx: i32, cz: i32) -> bool {
     let s = g.slot(cx, cz)
@@ -87,37 +169,36 @@ pub fn Grid.light_at(g: Grid, x: i32, y: i32, z: i32) -> u32 {
 priv fn Grid.mark(mut g: Grid, i: u64) {
     let c = i.to_u32()
     let y = c & 127
-    let x = (c >> 7) & g.m
-    let z = (c >> (g.bits + 11)) & g.m
+    let x = (c >> 7) & 15
+    let z = (c >> 11) & 15
+    let s = i >> 15
     let sy = y >> 4
     let bits: u32 = 1 << sy
     if y & 15 == 0 && sy > 0 { bits |= 1 << (sy - 1) }
     if y & 15 == 15 && sy < 7 { bits |= 1 << (sy + 1) }
-    let k = g.m >> 4
-    let x0 = x >> 4
-    let z0 = z >> 4
-    let x1 = if x & 15 == 0 { (x0 + k) & k } else if x & 15 == 15 { (x0 + 1) & k } else { x0 }
-    let z1 = if z & 15 == 0 { (z0 + k) & k } else if z & 15 == 15 { (z0 + 1) & k } else { z0 }
     let b = bits.to_u16()
-    g.dirty[((z0 << g.bits) | x0).to_u64()] |= b
-    if x1 != x0 { g.dirty[((z0 << g.bits) | x1).to_u64()] |= b }
-    if z1 != z0 { g.dirty[((z1 << g.bits) | x0).to_u64()] |= b }
-    if x1 != x0 && z1 != z0 { g.dirty[((z1 << g.bits) | x1).to_u64()] |= b }
+    g.dirty[s] |= b
+    let sx = if x == 0 { g.beside[s * 4].to_u64() } else if x == 15 { g.beside[s * 4 + 1].to_u64() } else { s }
+    if sx != s { g.dirty[sx] |= b }
+    if z != 0 && z != 15 { return }
+    let d: u64 = if z == 0 { 2 } else { 3 }
+    g.dirty[g.beside[s * 4 + d].to_u64()] |= b
+    if sx != s { g.dirty[g.beside[sx * 4 + d].to_u64()] |= b }
 }
+
+@inline(always)
+priv fn Grid.over(g: Grid, i: u32, d: u64) -> u32 { g.beside[(i >> 15).to_u64() * 4 + d] << 15 | (i & 0x7fff) }
 
 /// Neighbour `d` (0..=5 is -x +x -y +y -z +z) of cell `i`, or `i` itself past the top or bottom.
 @inline(always)
 priv fn Grid.step(g: Grid, i: u32, d: u32) -> u32 {
-    let xm = g.m << 7
-    let zs = g.bits + 11
-    let zm = g.m << zs
     match d {
-        0 => (i & ~xm) | (((i & xm) + xm) & xm),
-        1 => (i & ~xm) | (((i & xm) + 128) & xm),
+        0 => if i & 0x780 != 0 { i - 128 } else { g.over(i, 0) + 0x780 },
+        1 => if i & 0x780 != 0x780 { i + 128 } else { g.over(i, 1) - 0x780 },
         2 => if i & 127 == 0 { i } else { i - 1 },
         3 => if i & 127 == 127 { i } else { i + 1 },
-        4 => (i & ~zm) | ((((i >> zs) + g.m) & g.m) << zs),
-        _ => (i & ~zm) | ((((i >> zs) + 1) & g.m) << zs),
+        4 => if i & 0x7800 != 0 { i - 2048 } else { g.over(i, 2) + 0x7800 },
+        _ => if i & 0x7800 != 0x7800 { i + 2048 } else { g.over(i, 3) - 0x7800 },
     }
 }
 
@@ -196,8 +277,8 @@ pub fn Grid.set(mut g: Grid, x: i32, y: i32, z: i32, b: u8) -> bool {
     let old = g.blocks[i]
     if old == b || old == core.block.VOID { return false }
     g.blocks[i] = b
-    let s = g.slot(x >> 4, z >> 4)
-    g.edited[s] = 1
+    g.edited[i >> 15] = 1
+    if g.logging { g.log.push(Edit { x, y, z, b }) }
     g.mark(i)
     let mask = core.block.OPAQUE | core.block.FILTER
     let same = core.block.flags(old) & mask == core.block.flags(b) & mask
@@ -226,17 +307,15 @@ priv fn Grid.relight(mut g: Grid, c: u32, sky: bool) {
 
 /// Install a generated or saved chunk and light it together with its loaded neighbours.
 pub fn Grid.insert(mut g: Grid, cx: i32, cz: i32, cells: [u8]) requires cells.len() == CHUNK_CELLS {
+    let _ = g.claim(cx, cz)
     let s = g.slot(cx, cz)
+    if g.bits == 0 && s == 0 { return }
     g.cx[s] = cx
     g.cz[s] = cz
     g.state[s] = LOADED
     g.edited[s] = 0
     g.dirty[s] = 0xff
-    for z in 0..16i32 {
-        let to = g.index(cx * 16, 0, cz * 16 + z)
-        let from = z.to_u64() * 2048
-        let _ = std.slice.copy_bytes(mut g.blocks[to..to + 2048], cells[from..from + 2048])
-    }
+    let _ = std.slice.copy_bytes(mut g.blocks[s << 15..(s + 1) << 15], cells)
     let top: u32 = 0
     for z in 0..16i32 {
         for x in 0..16i32 {
@@ -291,25 +370,26 @@ pub fn Grid.insert(mut g: Grid, cx: i32, cz: i32, cells: [u8]) requires cells.le
 /// Drop a chunk and refill its slot with void.
 pub fn Grid.remove(mut g: Grid, s: u64) {
     if g.state[s] == LOADED {
-        for z in 0..16i32 {
-            let to = g.index(g.cx[s] * 16, 0, g.cz[s] * 16 + z)
-            std.slice.fill<u8>(mut g.blocks[to..to + 2048], core.block.VOID)
-            std.slice.fill<u8>(mut g.light[to..to + 2048], 0)
-        }
+        std.slice.fill<u8>(mut g.blocks[s << 15..(s + 1) << 15], core.block.VOID)
+        std.slice.fill<u8>(mut g.light[s << 15..(s + 1) << 15], 0)
     }
+    let had = g.state[s] != EMPTY
     g.state[s] = EMPTY
     g.dirty[s] = 0
     g.edited[s] = 0
+    if g.bits != 0 || !had { return }
+    for d in 0..4u64 {
+        let n = g.beside[s * 4 + d].to_u64()
+        if n != 0 { g.beside[n * 4 + (d ^ 1)] = 0 }
+        g.beside[s * 4 + d] = 0
+    }
+    g.free.push(s.to_u32())
+    std.slice.fill<u32>(mut g.table, 0)
+    for i in 1..g.state.len() { if g.state[i] != EMPTY { g.enter(i) } }
 }
 
 /// Copy a chunk's cells out, for saving.
-pub fn Grid.extract(g: Grid, s: u64, mut out: [u8]) requires out.len() == CHUNK_CELLS {
-    for z in 0..16i32 {
-        let from = g.index(g.cx[s] * 16, 0, g.cz[s] * 16 + z)
-        let to = z.to_u64() * 2048
-        let _ = std.slice.copy_bytes(mut out[to..to + 2048], g.blocks[from..from + 2048])
-    }
-}
+pub fn Grid.extract(g: Grid, s: u64, mut out: [u8]) requires out.len() == CHUNK_CELLS { let _ = std.slice.copy_bytes(mut out, g.blocks[s << 15..(s + 1) << 15]) }
 
 /// Copy a section plus a one-cell border: `(z * 18 + x) * 18 + y`. Returns false if it has no faces.
 pub fn Grid.pad(g: Grid, cx: i32, sy: i32, cz: i32, mut blocks: [u8], mut light: [u8]) -> bool {

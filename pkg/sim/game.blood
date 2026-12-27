@@ -56,6 +56,8 @@ pub struct Game {
     pub me: Player
     pub at: u64 = 0
     pub players: Vec<Player>
+    /// Whose chunks were loaded last.
+    turn: u64 = 0
     /// Where new players start.
     pub home: Vec3
     pub furnaces: Vec<Furnace>
@@ -85,8 +87,18 @@ priv fn find_spawn(seed: u32) -> Vec3 {
     Vec3 { x: 8.5, y: 100.0, z: 8.5 }
 }
 
-pub fn Game.new(seed: u32, radius: i32) -> Game {
-    let grid = world.Grid.new(torus_bits(radius))
+pub fn Game.new(seed: u32, radius: i32) -> Game { build(seed, radius, move world.Grid.new(torus_bits(radius))) }
+
+/// A world for several players, nobody in it yet.
+pub fn Game.shared(seed: u32, radius: i32) -> Game {
+    let side = (radius * 2 + 5).to_u64()
+    let g = build(seed, radius, move world.Grid.pooled(side * side * MAX_PLAYERS))
+    g.me.here = false
+    g.grid.logging = true
+    g
+}
+
+priv fn build(seed: u32, radius: i32, move grid: world.Grid) -> Game {
     let updates = Updates.new(grid)
     let spawn = find_spawn(seed)
     let me = Player.new(spawn)

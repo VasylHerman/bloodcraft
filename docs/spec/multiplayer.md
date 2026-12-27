@@ -22,3 +22,12 @@ the server are our own design and claim no likeness.
 
 Gaps: other players do not push each other, do not show armour or the item in hand, and items on the ground
 vanish when every player still in the world is more than 72 blocks away.
+
+## Chunks
+
+| Behaviour | Value | Test |
+|---|---|---|
+| Browser | a window of 16 or 32 chunks a side, found by wrapping coordinates | coordinates round trip through the torus |
+| Server | a pool looked up by position; players may be any distance apart | a pool holds chunks far apart and reuses its slots |
+| Same world | both give the same blocks, light and edit marks | a pool lights and marks like a window |
+| Loading | square round every player, taking turns, nearest first; dropped 2 chunks beyond everybody's square | players far apart both get their chunks and only lonely chunks go |

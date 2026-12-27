@@ -25,6 +25,20 @@ pub fn Updates.push(mut u: Updates, g: world.Grid, x: i32, y: i32, z: i32, due: 
     u.list.push(Update { x, y, z, due })
 }
 
+/// Drop what is queued in a chunk about to leave slot `s`.
+pub fn Updates.forget(mut u: Updates, s: u64, cx: i32, cz: i32) {
+    let keep: u64 = 0
+    for i in 0..u.list.len() {
+        let e = u.list[i]
+        if e.x >> 4 == cx && e.z >> 4 == cz { continue }
+        u.list[keep] = e
+        keep += 1
+    }
+    if keep == u.list.len() { return }
+    u.list.truncate(keep)
+    std.slice.fill<u8>(mut u.queued[s << 12..(s + 1) << 12], 0)
+}
+
 /// Queue a cell, or bring its waiting update forward.
 pub fn Updates.hurry(mut u: Updates, g: world.Grid, x: i32, y: i32, z: i32, due: u64) {
     for i in 0..u.list.len() {

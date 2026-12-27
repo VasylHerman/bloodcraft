@@ -38,9 +38,7 @@ pub fn bc_free(h: u64) -> bool { std.hot.try_box_drop<sim.Game>(h) }
 pub fn bc_next_chunk(h: u64, mut at: [i32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
     defer { std.hot.box_put<sim.Game>(h, move g) }
-    let cx = g.cx()
-    let cz = g.cz()
-    let .Some(c) = g.stream.next_chunk(mut g.grid, cx, cz) else { return 0 }
+    let .Some(c) = g.next_chunk() else { return 0 }
     at[0] = c.0
     at[1] = c.1
     1
@@ -51,8 +49,7 @@ pub fn bc_next_chunk(h: u64, mut at: [i32]) -> u32 {
 pub fn bc_put_chunk(h: u64, cx: i32, cz: i32, cells: [u8], saved: u32) -> u32 {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
     defer { std.hot.box_put<sim.Game>(h, move g) }
-    let s = g.grid.slot(cx, cz)
-    if g.grid.state[s] != world.PENDING || g.grid.cx[s] != cx || g.grid.cz[s] != cz { return 0 }
+    if !g.grid.is_pending(cx, cz) { return 0 }
     g.grid.insert(cx, cz, cells)
     if saved != 0 { g.wake_chunk(cx, cz) }
     1
@@ -78,9 +75,7 @@ pub fn bc_next_mesh(h: u64, mut at: [i32], mut blocks: [u8], mut light: [u8]) ->
 pub fn bc_next_unload(h: u64, mut at: [i32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
     defer { std.hot.box_put<sim.Game>(h, move g) }
-    let cx = g.cx()
-    let cz = g.cz()
-    let .Some(c) = g.stream.next_unload(mut g.grid, cx, cz) else { return 0 }
+    let .Some(c) = g.next_unload() else { return 0 }
     at[0] = c.0
     at[1] = c.1
     1

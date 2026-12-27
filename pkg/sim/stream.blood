@@ -1,4 +1,4 @@
-/// Decides which chunks to load, mesh and drop around the player.
+/// Decides which chunks to load, mesh and drop around the players.
 namespace sim
 
 pub struct Stream {
@@ -28,12 +28,7 @@ pub fn Stream.next_chunk(s: Stream, mut g: world.Grid, cx: i32, cz: i32) -> Opti
     for k in 0..s.order.len() / 2 {
         let x = cx + s.order[k * 2]
         let z = cz + s.order[k * 2 + 1]
-        let i = g.slot(x, z)
-        if g.state[i] != world.EMPTY { continue }
-        g.state[i] = world.PENDING
-        g.cx[i] = x
-        g.cz[i] = z
-        return .Some((x, z))
+        if g.claim(x, z) { return .Some((x, z)) }
     }
     .None
 }
@@ -59,14 +54,32 @@ pub fn Stream.next_mesh(s: Stream, mut g: world.Grid, cx: i32, cy: i32, cz: i32)
     .None
 }
 
-/// Drop one chunk that is out of range and already saved.
-pub fn Stream.next_unload(s: Stream, mut g: world.Grid, cx: i32, cz: i32) -> Option<(i32, i32)> {
-    for i in 0..g.state.len() {
-        if g.state[i] == world.EMPTY || g.edited[i] != 0 { continue }
-        let x = g.cx[i]
-        let z = g.cz[i]
-        if (x - cx).abs() <= s.radius + 2 && (z - cz).abs() <= s.radius + 2 { continue }
-        g.remove(i)
+/// Next chunk to load for anybody, taking turns.
+pub fn Game.next_chunk(mut g: Game) -> Option<(i32, i32)> {
+    for _ in 0..g.players.len() {
+        g.turn = (g.turn + 1) % g.players.len()
+        if !g.is_here(g.turn) { continue }
+        let p = g.body_of(g.turn).pos
+        if g.stream.next_chunk(mut g.grid, cell_of(p.x) >> 4, cell_of(p.z) >> 4) is .Some(c) { return .Some(c) }
+    }
+    .None
+}
+
+/// Drop one chunk that is out of everybody's range and already saved.
+pub fn Game.next_unload(mut g: Game) -> Option<(i32, i32)> {
+    let r = g.stream.radius + 2
+    for i in 0..g.grid.state.len() {
+        if g.grid.state[i] == world.EMPTY || g.grid.edited[i] != 0 { continue }
+        let x = g.grid.cx[i]
+        let z = g.grid.cz[i]
+        let wanted = false
+        for k in 0..g.players.len() {
+            let p = g.body_of(k).pos
+            if g.is_here(k) && (x - (cell_of(p.x) >> 4)).abs() <= r && (z - (cell_of(p.z) >> 4)).abs() <= r { wanted = true }
+        }
+        if wanted { continue }
+        g.updates.forget(i, x, z)
+        g.grid.remove(i)
         return .Some((x, z))
     }
     .None

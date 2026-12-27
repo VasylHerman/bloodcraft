@@ -171,3 +171,59 @@ test "golden terrain hash, shared with the wasm test" {
     generate(42, 0, 0, mut a)
     assert fingerprint(a) == golden
 }
+
+test "a pool lights and marks like a window" (seed: u64) {
+    let r = core.Rng { s: seed.to_u32() + 5 }
+    let a = Grid.new(2)
+    let b = Grid.pooled(9)
+    let c = Vec.filled<u8>(CHUNK_CELLS, 0)
+    for k in 0..9i32 {
+        generate(3, k % 3, k / 3, mut c)
+        a.insert(k % 3, k / 3, c)
+        b.insert(k % 3, k / 3, c)
+    }
+    for i in 0..60u32 {
+        let x = r.below(48).to_i32()
+        let y = r.below(127).to_i32()
+        let z = r.below(48).to_i32()
+        let id = if i % 4 == 0 { core.block.TORCH } else if i % 3 == 0 { core.block.AIR } else { core.block.STONE }
+        assert a.set(x, y, z, id) == b.set(x, y, z, id)
+    }
+    for z in -1..49i32 {
+        for x in -1..49i32 {
+            // the window wraps round to nothing here too
+            for y in 0..H { if a.get(x, y, z) != b.get(x, y, z) || a.light_at(x, y, z) != b.light_at(x, y, z) { assert false } }
+        }
+    }
+    for z in 0..3i32 { for x in 0..3i32 { assert a.dirty[a.slot(x, z)] == b.dirty[b.slot(x, z)] && a.edited[a.slot(x, z)] == b.edited[b.slot(x, z)] } }
+}
+
+test "a pool holds chunks far apart and reuses its slots" {
+    let g = Grid.pooled(12)
+    let c = Vec.filled<u8>(CHUNK_CELLS, core.block.STONE)
+    let r = core.Rng { s: 9 }
+    let held: Vec<(i32, i32)> = []
+    for _ in 0..500u32 {
+        if held.len() == 12 {
+            assert !g.claim(5000, 5000)
+            let k = r.below(12).to_u64()
+            let (x, z) = held[k]
+            g.remove(g.slot(x, z))
+            assert g.slot(x, z) == 0 && g.get(x * 16, 5, z * 16) == core.block.VOID
+            held[k] = held[11]
+            held.truncate(11)
+        }
+        // neighbours, and places a window would mix up
+        let x = r.below(4).to_i32() * 100000 + r.below(3).to_i32()
+        let z = r.below(3).to_i32() - 32
+        if g.slot(x, z) != 0 { continue }
+        assert g.claim(x, z) && g.is_pending(x, z) && !g.is_loaded(x, z)
+        g.insert(x, z, c)
+        held.push((x, z))
+        for h in held {
+            let (hx, hz) = h
+            assert g.is_loaded(hx, hz) && g.get(hx * 16 + 15, 5, hz * 16) == core.block.STONE
+            for (dx, dz, d) in [(-1i32, 0i32, 0u64), (1, 0, 1), (0, -1, 2), (0, 1, 3)] { assert g.beside[g.slot(hx, hz) * 4 + d].to_u64() == g.slot(hx + dx, hz + dz) }
+        }
+    }
+}
