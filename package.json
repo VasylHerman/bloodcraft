@@ -1,0 +1,13 @@
+{
+  "name": "bloodcraft",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "scripts/build.sh",
+    "serve": "node scripts/serve.mjs",
+    "gate": "scripts/gate.sh"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

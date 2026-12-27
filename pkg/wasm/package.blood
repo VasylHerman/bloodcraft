@@ -1,0 +1,6 @@
+/// Exported API only, no game logic.
+Package {
+    name: "wasm"
+    caps: []
+    ffi: Ffi { symbols: ["bc_*"] }
+}

@@ -1,0 +1,5 @@
+namespace wasm.spike
+
+test "wrapping multiply matches the 32-bit product" {
+    assert wrap_mul(0xdead_beef, 0x9e37_79b1) == 2629368383
+}

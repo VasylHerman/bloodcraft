@@ -1,0 +1,35 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLOOD_VERSION: 0.0.25
+      BLOOD_CC: /usr/bin/clang-23
+      BLOOD_WASM_LD: /usr/bin/wasm-ld-23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install LLVM 23
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo gpg --dearmor -o /usr/share/keyrings/apt-llvm.gpg
+          echo "deb [signed-by=/usr/share/keyrings/apt-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" |
+            sudo tee /etc/apt/sources.list.d/apt-llvm-23.list
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends clang-23 lld-23
+      - name: Install Blood
+        run: |
+          curl -fsSL -o /tmp/install.sh "https://github.com/anomalyco/blood/raw/v$BLOOD_VERSION/tools/install/install.sh"
+          sh /tmp/install.sh --version "$BLOOD_VERSION"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: scripts/gate.sh
