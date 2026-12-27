@@ -36,6 +36,7 @@ pub const FEATHER: u8 = 141
 pub const FLINT: u8 = 142
 pub const RAW_CHICKEN: u8 = 143
 pub const COOKED_CHICKEN: u8 = 144
+pub const SHEARS: u8 = 145
 
 @derive(Copy, Eq, Show)
 pub struct Stack { pub id: u8 = 0, pub n: u8 = 0, pub dmg: u16 = 0 }
@@ -47,7 +48,7 @@ pub fn is_tool(id: u8) -> bool { (id >= TOOL && id < TOOL_END) || is_hoe(id) }
 pub fn tool(tier: u8, class: u8) -> u8 { if class == core.block.HOE { HOE + tier } else { TOOL + tier * 4 + class } }
 pub fn is_armor(id: u8) -> bool { id >= ARMOR && id < ARMOR_END }
 /// Has durability, so never stacks.
-pub fn wears(id: u8) -> bool { is_tool(id) || is_armor(id) || id == BOW }
+pub fn wears(id: u8) -> bool { is_tool(id) || is_armor(id) || id == BOW || id == SHEARS }
 pub fn piece(id: u8) -> u64 { ((id - ARMOR) % 4).to_u64() }
 pub fn tool_class(id: u8) -> u8 { if is_hoe(id) { core.block.HOE } else if is_tool(id) { (id - TOOL) % 4 } else { core.block.NO_TOOL } }
 pub fn tool_tier(id: u8) -> u64 { if is_hoe(id) { (id - HOE).to_u64() } else if is_tool(id) { ((id - TOOL) / 4).to_u64() } else { 0 } }
@@ -63,7 +64,7 @@ priv const SWORD_DAMAGE: [f64; 5] = [4.0, 5.0, 6.0, 4.0, 7.0]
 
 pub fn speed(id: u8) -> f64 { SPEED[tool_tier(id)] }
 pub fn harvest_level(id: u8) -> u8 { if is_tool(id) { LEVEL[tool_tier(id)] } else { 0 } }
-pub fn durability(id: u8) -> u16 { if id == BOW { 384 } else if is_armor(id) { PIECE_USES[piece(id)] * ARMOR_USES[((id - ARMOR) / 4).to_u64()] } else { USES[tool_tier(id)] } }
+pub fn durability(id: u8) -> u16 { if id == BOW { 384 } else if id == SHEARS { 238 } else if is_armor(id) { PIECE_USES[piece(id)] * ARMOR_USES[((id - ARMOR) / 4).to_u64()] } else { USES[tool_tier(id)] } }
 
 /// Armour points and toughness.
 pub fn protection(id: u8) -> (f64, f64) {

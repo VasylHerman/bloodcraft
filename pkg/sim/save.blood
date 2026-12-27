@@ -1,14 +1,15 @@
 /// Player save: a flat list of words. Chunks are saved separately by `world.encode`.
 namespace sim
 
-/// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops, 5 armour after the bed, 6 arrows at the end.
-const SAVE_VERSION: u32 = 6
+/// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops, 5 armour after the bed, 6 arrows at the end,
+/// 7 two more words for each mob.
+const SAVE_VERSION: u32 = 7
 const STACKS: u64 = 45
 const FIXED: u64 = 65
 const FURNACE_WORDS: u64 = 9
 const MAX_FURNACES: u64 = 1024
 const CHEST_WORDS: u64 = 30
-const MOB_WORDS: u64 = 10
+const MOB_WORDS: u64 = 12
 const MAX_MOBS: u64 = 128
 const DROP_WORDS: u64 = 9
 const MAX_DROPS: u64 = 512
@@ -94,6 +95,8 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
         put_vec(mut out, at + 1, m.body.pos)
         out[at + 7] = m.yaw.to_f32().to_bits()
         put_f64(mut out, at + 8, m.health)
+        out[at + 10] = m.age.to_u32()
+        out[at + 11] = (if m.bare { 1 } else { 0 }) | (if m.kept { 2 } else { 0 }) | (m.love << 8)
         at += MOB_WORDS
         mobs += 1
     }
@@ -147,7 +150,7 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
         living += 2
     }
     if mobs > MAX_MOBS || drops > MAX_DROPS { return false }
-    let shot = living + mobs * MOB_WORDS + drops * DROP_WORDS
+    let shot = living + mobs * mob_words(d[0]) + drops * DROP_WORDS
     let arrows: u64 = 0
     if d[0] >= 6 {
         if d.len() <= shot { return false }
@@ -207,6 +210,8 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     true
 }
 
+priv fn mob_words(version: u32) -> u64 { if version >= 7 { MOB_WORDS } else { 10 } }
+
 /// Restore mobs and drops, skipping entries that make no sense.
 priv fn Game.load_living(mut g: Game, d: [u32], from: u64, mobs: u64, drops: u64) {
     g.mobs.clear()
@@ -221,9 +226,16 @@ priv fn Game.load_living(mut g: Game, d: [u32], from: u64, mobs: u64, drops: u64
             m.prev_yaw = yaw
             m.health = health
             m.id = g.number()
+            if d[0] >= 7 && !is_hostile(m.kind) {
+                m.age = std.num.clamp(d[at + 10].to_i32(), -YOUNG, REST)
+                m.bare = d[at + 11] & 1 != 0
+                m.kept = d[at + 11] & 2 != 0
+                m.love = std.num.min(d[at + 11] >> 8, LOVE)
+                m.fit()
+            }
             g.mobs.push(m)
         }
-        at += MOB_WORDS
+        at += mob_words(d[0])
     }
     for _ in 0..drops {
         let pos = get_vec(d, at)

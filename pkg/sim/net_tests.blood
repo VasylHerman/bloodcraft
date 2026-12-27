@@ -224,3 +224,22 @@ test "guests see gear and sleepers" {
         assert v.apply(out[0..n]) && v.mobs[0].gear & LYING == 0
     }
 }
+
+test "guests see young, shorn and loving animals" {
+    let s = server(1)
+    let v = visitor()
+    s.mobs.clear()
+    for k in 0..4u32 {
+        let m = Mob.new(if k == 3 { CHICKEN } else { SHEEP }, Vec3 { x: 20.5 + k.to_f64() * 3.0, y: 11.0, z: 30.5 })
+        m.id = k + 1
+        if k == 0 { m.love = 300 } else if k == 1 { m.age = -400 } else if k == 2 { m.bare = true }
+        s.mobs.push(m)
+    }
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    let n = s.snapshot(0, mut out)
+    assert v.apply(out.view_of()[0..n]) && v.mobs.len() == 4
+    for k in 0..4u64 {
+        let m = v.mobs[k]
+        assert (m.love > 0) == (k == 0) && (m.age < 0) == (k == 1) && m.bare == (k == 2) && (m.kind == CHICKEN) == (k == 3)
+    }
+}

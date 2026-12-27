@@ -141,7 +141,7 @@ pub fn Game.snapshot(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out.le
     at += 1
     for m in g.mobs {
         if flat(m.body.pos, b.pos) > SIGHT { continue }
-        out[at] = m.id | (turn8(m.yaw) << 16) | (m.kind.to_u32() << 24) | (if m.hurt > 0 { 1 << 27 } else { 0 }) | (if m.dying > 0 { 1 << 28 } else { 0 })
+        out[at] = m.id | (turn8(m.yaw) << 16) | (m.kind.to_u32() << 24) | (if m.hurt > 0 { 1 << 27 } else { 0 }) | (if m.dying > 0 { 1 << 28 } else { 0 }) | (if m.love > 0 { 1 << 29 } else { 0 }) | (if m.age < 0 { 1 << 30 } else { 0 }) | (if m.bare { 1 << 31 } else { 0 })
         out[at + 1] = put_xz(m.body.pos, ox, oz)
         out[at + 2] = put_y(m.body.pos.y)
         at += 3
@@ -446,6 +446,11 @@ priv fn Game.take_mobs(mut g: Game, d: [u32], ox: f64, oz: f64) {
         g.mobs[at].hurt = w[0] >> 27 & 1
         g.mobs[at].dying = w[0] >> 28 & 1
         g.mobs[at].think = 0
+        if kind != FRIEND {
+            g.mobs[at].love = w[0] >> 29 & 1
+            g.mobs[at].age = -(w[0] >> 30 & 1).to_i32()
+            g.mobs[at].bare = w[0] >> 31 != 0
+        }
         if kind == FRIEND { g.mobs[at].gear = unpack((w[2] >> 16 & 255) | 256).id.to_u32() | (w[2] >> 16 & 0xff00) | (if w[0] & (1 << 29) != 0 { LYING } else { 0 }) }
     }
     let keep: u64 = 0

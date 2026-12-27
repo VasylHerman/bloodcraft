@@ -508,10 +508,10 @@ test "version 4 saves still load" {
     g.drops.clear()
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    // version 4 had no armour words between the bed and the counts
-    let v = Vec.filled<u32>(n - 5, 0)
+    // version 4 had no armour words between the bed and the counts, and shorter mobs
+    let v = Vec.filled<u32>(n - 7, 0)
     let cut = n - MOB_WORDS - 7
-    for i in 0..n - 5 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
+    for i in 0..n - 7 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
     v[0] = 4
     let h = Game.new(1, 2)
     h.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
@@ -1101,7 +1101,12 @@ test "mobs and drops survive a save" {
     dying.dying = 3
     g.mobs.push(dying)
     g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 30.5, y: 11.0, z: 21.5 }))
-    g.mobs.push(Mob.new(SHEEP, Vec3 { x: 32.5, y: 11.0, z: 21.5 }))
+    let lamb = Mob.new(SHEEP, Vec3 { x: 32.5, y: 11.0, z: 21.5 })
+    lamb.age = -500
+    lamb.kept = true
+    lamb.bare = true
+    lamb.fit()
+    g.mobs.push(lamb)
     g.drop_at(Vec3 { x: 18.5, y: 11.0, z: 18.5 }, Vec3 {}, core.item.Stack { id: core.item.IRON, n: 7 }, 10)
     g.drops[0].age = 1234
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
@@ -1110,6 +1115,7 @@ test "mobs and drops survive a save" {
     assert h.load(w.view_of()[0..n])
     assert h.mobs.len() == 3 && h.mobs[2].kind == SHEEP && h.mobs[0].kind == PIG && h.mobs[0].health == 4.0 && h.mobs[0].yaw == 1.5
     assert h.mobs[0].body.pos == pig.body.pos && h.mobs[1].kind == ZOMBIE
+    assert h.mobs[2].age == -500 && h.mobs[2].kept && h.mobs[2].bare && h.mobs[2].body.half < 0.3 && !h.mobs[0].kept && h.mobs[0].age == 0
     assert h.drops.len() == 1 && h.drops[0].s.n == 7 && h.drops[0].age == 1234
     // saving what was loaded gives the same words
     let v = Vec.filled<u32>(SAVE_WORDS, 0)

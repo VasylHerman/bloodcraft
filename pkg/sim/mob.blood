@@ -43,6 +43,14 @@ pub struct Mob {
     groan: u32 = 0
     /// A spider that is after somebody.
     angry: bool = false
+    /// Below 0 while young; above 0 until it can have young again.
+    age: i32 = 0
+    /// Ticks left in love.
+    love: u32 = 0
+    /// Shorn.
+    bare: bool = false
+    /// Looked after, so it never vanishes.
+    kept: bool = false
     /// Ticks spent at a shut door.
     bang: u32 = 0
     stride: f64 = 0.0
@@ -87,6 +95,7 @@ priv fn Game.try_spawn(mut g: Game, kind: u8, i: u64) {
     let same: u64 = 0
     for m in g.mobs {
         if g.players.len() > 1 && flat(m.body.pos, q) > 72.0 { continue }
+        if m.kept { continue }
         if m.kind == kind || (is_hostile(kind) && is_hostile(m.kind)) { count += 1 }
         if m.kind == kind { same += 1 }
     }
@@ -126,10 +135,13 @@ pub fn Game.damage_mob(mut g: Game, i: u64, amount: f64) {
     if m.hurt > 0 || m.dying > 0 { return }
     m.hurt = 10
     m.angry = true
+    m.love = 0
     m.health -= amount
     g.sound(voice(m.kind), 1, m.body.pos)
     if m.health <= 0.0 {
         m.dying = 1
+        g.mobs[i] = m
+        if m.age < 0 { return }
         let (id, n) = match m.kind {
             0 => (core.item.RAW_PORK, g.rng.below(3) + 1),
             2 => (core.item.RAW_MUTTON, g.rng.below(2) + 1),
@@ -143,7 +155,7 @@ pub fn Game.damage_mob(mut g: Game, i: u64, amount: f64) {
             g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id: core.item.BOW, n: 1, dmg })
         }
         if m.kind == CHICKEN { g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id: core.item.FEATHER, n: g.rng.below(3).to_u8() }) }
-        if m.kind == SHEEP { g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id: core.block.WOOL, n: 1 }) }
+        if m.kind == SHEEP && !m.bare { g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id: core.block.WOOL, n: 1 }) }
         g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id, n: n.to_u8() })
     }
     g.mobs[i] = m
@@ -167,12 +179,13 @@ pub fn Game.tick_mobs(mut g: Game) {
             m = g.mobs[i]
         }
         let d = g.remote(p)
-        if m.dying > DYING || d > 72.0 || p.y < -8.0 { continue }
+        if m.dying > DYING || (d > 72.0 && !m.kept) || p.y < -8.0 { continue }
         if is_hostile(m.kind) && d > 32.0 && g.rng.below(800) == 0 { continue }
         g.mobs[keep] = m
         keep += 1
     }
     g.mobs.truncate(keep)
+    g.breed()
 }
 
 priv fn feet(p: Vec3) -> Cell { Cell { x: cell_of(p.x), y: cell_of(p.y + 0.2), z: cell_of(p.z) } }
@@ -186,19 +199,19 @@ priv fn door_ahead(g: world.Grid, m: Mob) -> Option<Cell> {
     if (b.x - a.x).abs() + (b.z - a.z).abs() <= 1 && core.block.is_shut(g.get(b.x, b.y, b.z)) { .Some(b) } else { .None }
 }
 
-/// Pick a path: at a player, away from a threat, or nowhere special.
-priv fn Game.plan(mut g: Game, mut m: Mob, chase: bool, prey: Vec3) {
+/// Pick a path: to somebody, away from a threat, or nowhere special.
+priv fn Game.plan(mut g: Game, mut m: Mob, goal: Option<Vec3>) {
     let a = feet(m.body.pos)
     let to = a
-    if chase {
-        to = feet(prey)
+    if goal is .Some(q) {
+        to = feet(q)
         m.think = 10 + g.rng.below(10)
     } else {
         to.x += g.rng.below(17).to_i32() - 8
         to.z += g.rng.below(17).to_i32() - 8
         m.think = if m.panic > 0 { 20 } else { 80 + g.rng.below(160) }
     }
-    m.path = g.paths.find(g.grid, a, to, chase)
+    m.path = g.paths.find(g.grid, a, to, goal is .Some(_) && is_hostile(m.kind))
 }
 
 /// Turn towards a direction, a little each tick.
@@ -219,6 +232,7 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     if m.think > 0 { m.think -= 1 }
     if m.groan > 0 { m.groan -= 1 }
     if m.dying > 0 { m.dying += 1 }
+    if !is_hostile(m.kind) { g.live(mut m) }
     let p = m.body.pos
     let prey: Option<(u64, f64)> = if is_hostile(m.kind) { g.hunted(p) } else { .None }
     let (who, near): (u64, f64) = if prey is .Some(h) { h } else { (g.at, 1000.0) }
@@ -235,7 +249,9 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     let straight = chase && m.kind == SPIDER
     let aims = m.kind == SKELETON && m.dying == 0 && chase && near < 15.0 && g.sees(p, q)
     if m.kind == SKELETON && !aims { m.cooldown = std.num.max(m.cooldown, DRAW_WAIT) }
-    if m.dying == 0 && m.think == 0 && !straight { g.plan(mut m, chase, q) }
+    let wish: Option<Wish> = if is_hostile(m.kind) || m.dying > 0 || m.panic > 0 { .None } else { g.wish(i) }
+    if wish is .Some(_) { m.think = std.num.min(m.think, 20) }
+    if m.dying == 0 && m.think == 0 && !straight { g.plan(mut m, if chase { .Some(q) } else if wish is .Some(w) { .Some(w.to) } else { .None }) }
 
     let ax: f64 = 0.0
     let az: f64 = 0.0
@@ -250,6 +266,13 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
             ax = dx
             az = dz
         }
+    } else if wish is .Some(w) && flat(p, w.to) < 2.0 {
+        if w.mate {
+            ax = w.to.x - p.x
+            az = w.to.z - p.z
+        } else {
+            m.turn_to(w.to.x - p.x, w.to.z - p.z)
+        }
     } else if m.path.at < m.path.len {
         let c = m.path.cells[m.path.at]
         ax = c.x.to_f64() + 0.5 - p.x
@@ -263,7 +286,7 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     let len = (ax * ax + az * az).sqrt()
     let was = m.body.on_ground
     if len > 0.05 && m.dying == 0 {
-        let speed: f64 = if m.kind == SPIDER { 3.0 } else if is_hostile(m.kind) { 2.3 } else if m.panic > 0 { 2.6 } else { 1.3 }
+        let speed: f64 = if m.kind == SPIDER { 3.0 } else if is_hostile(m.kind) { 2.3 } else if m.panic > 0 { 2.6 } else if wish is .Some(_) { 1.6 } else { 1.3 }
         // steady speed is accel / (1 - 0.546) per tick
         let k = speed / 20.0 * 0.454 * (if was || m.body.in_water { 1.0 } else { 0.25 })
         m.body.vel.x += ax / len * k

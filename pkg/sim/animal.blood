@@ -1,0 +1,130 @@
+/// Feeding, young, shearing, as in docs/spec/animals.md.
+namespace sim
+
+/// Ticks until a young one is grown.
+const YOUNG: i32 = 24000
+/// Ticks between young ones.
+const REST: i32 = 6000
+const LOVE: u32 = 600
+const MAX_KEPT: u64 = 64
+
+/// Where an animal wants to be: beside a player, or with a mate.
+@derive(Copy)
+struct Wish { to: Vec3, mate: bool = false }
+
+priv fn likes(kind: u8, id: u8) -> bool { if kind == CHICKEN { id == core.item.SEEDS } else { (kind == PIG || kind == SHEEP) && id == core.item.WHEAT } }
+
+/// The body for its age.
+fn Mob.fit(mut m: Mob) {
+    let full = Mob.new(m.kind, m.body.pos).body
+    let k: f64 = if m.age < 0 { 0.5 } else { 1.0 }
+    m.body.half = full.half * k
+    m.body.height = full.height * k
+}
+
+/// One tick of an animal's age, love and wool.
+fn Game.live(mut g: Game, mut m: Mob) {
+    if m.love > 0 { m.love -= 1 }
+    if m.age > 0 { m.age -= 1 } else if m.age < -1 { m.age += 1 } else if m.age == -1 {
+        let full = Mob.new(m.kind, m.body.pos).body
+        if !collides(g.grid, m.body.pos, full.half, full.height) {
+            m.age = 0
+            m.fit()
+        }
+    }
+    if m.bare && g.rng.below(1000) == 0 && g.grid.get(cell_of(m.body.pos.x), cell_of(m.body.pos.y - 0.1), cell_of(m.body.pos.z)) == core.block.GRASS { m.bare = false }
+}
+
+/// Closest other animal of the kind that is in love too.
+priv fn Game.mate(g: Game, i: u64) -> Option<u64> {
+    let m = g.mobs[i]
+    let best: f64 = 8.0
+    let who: Option<u64> = .None
+    for k in 0..g.mobs.len() {
+        let o = g.mobs[k]
+        if k == i || o.kind != m.kind || o.love == 0 || o.dying > 0 { continue }
+        let d = away(o.body.pos, m.body.pos)
+        if d >= best { continue }
+        best = d
+        who = .Some(k)
+    }
+    who
+}
+
+fn Game.wish(g: Game, i: u64) -> Option<Wish> {
+    let m = g.mobs[i]
+    if m.love > 0 { if g.mate(i) is .Some(k) { return .Some(Wish { to: g.mobs[k].body.pos, mate: true }) } }
+    let best: f64 = 10.0
+    let found: Option<Wish> = .None
+    for k in 0..g.players.len() {
+        if !g.is_here(k) || g.is_dead(k) { continue }
+        let s = if k == g.at { g.me.slots[g.me.selected] } else { g.players[k].slots[g.players[k].selected] }
+        if s.n == 0 || !likes(m.kind, s.id) { continue }
+        let d = away(g.body_of(k).pos, m.body.pos)
+        if d >= best { continue }
+        best = d
+        found = .Some(Wish { to: g.body_of(k).pos })
+    }
+    found
+}
+
+priv fn Game.room(g: Game) -> bool {
+    let n: u64 = 0
+    for m in g.mobs { if m.kept { n += 1 } }
+    n < MAX_KEPT
+}
+
+/// The current player uses `s` on a mob. False if that means nothing to it.
+fn Game.care(mut g: Game, i: u64, s: core.item.Stack) -> bool {
+    let m = g.mobs[i]
+    let shears = s.id == core.item.SHEARS && m.kind == SHEEP
+    if !shears && !likes(m.kind, s.id) { return false }
+    if !m.kept && !g.room() { return true }
+    if shears {
+        if m.bare || m.age < 0 { return true }
+        m.bare = true
+        m.kept = true
+        g.mobs[i] = m
+        for _ in 0..g.rng.below(3) + 1 { g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y + 0.5), cell_of(m.body.pos.z), core.item.Stack { id: core.block.WOOL, n: 1 }) }
+        g.sound(SND_BREAK, 5, m.body.pos)
+        g.use_up(1)
+        return true
+    }
+    if m.age < 0 {
+        m.age = std.num.min(m.age - std.num.min(m.age / 10, -1), -1)
+    } else if m.age == 0 && m.love == 0 {
+        m.love = LOVE
+    } else {
+        return true
+    }
+    m.kept = true
+    g.mobs[i] = m
+    let rest = g.me.slots[g.me.selected]
+    rest.n -= 1
+    g.me.slots[g.me.selected] = if rest.n == 0 { core.item.Stack {} } else { rest }
+    g.sound(SND_EAT, 0, m.body.pos)
+    true
+}
+
+/// Pairs that have met have young.
+fn Game.breed(mut g: Game) {
+    for i in 0..g.mobs.len() {
+        let m = g.mobs[i]
+        if m.love == 0 || m.dying > 0 { continue }
+        let .Some(k) = g.mate(i) else { continue }
+        if away(g.mobs[k].body.pos, m.body.pos) > 1.0 { continue }
+        for p in [i, k] {
+            g.mobs[p].love = 0
+            g.mobs[p].age = REST
+        }
+        if !g.room() || g.mobs.len() >= MAX_MOBS { continue }
+        let young = Mob.new(m.kind, m.body.pos)
+        young.id = g.number()
+        young.age = -YOUNG
+        young.kept = true
+        young.yaw = m.yaw
+        young.prev_yaw = m.yaw
+        young.fit()
+        g.mobs.push(young)
+    }
+}

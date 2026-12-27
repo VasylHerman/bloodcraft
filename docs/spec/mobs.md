@@ -28,5 +28,7 @@
 
 | Saving | position, facing, health of mobs; stack, age, pickup delay of dropped items | our own | mobs and drops survive a save |
 
-Gaps: sheep are all white, cannot be shorn and do not eat grass. Speed, panic and paths of mobs are not saved. Spiders have no eyes that
+Feeding, young and shearing are in animals.md.
+
+Gaps: sheep are all white. Speed, panic and paths of mobs are not saved. Spiders have no eyes that
 glow, drop no eyes and never carry riders. Chickens lay no eggs.

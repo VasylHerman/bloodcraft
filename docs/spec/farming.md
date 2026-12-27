@@ -18,5 +18,4 @@ Written before the code, from memory; no page was read.
 | Harvest | ripe: 1 wheat and 1 to 4 seeds; otherwise 1 seed | recalled | seeds, wheat and bread |
 | Bread | 3 wheat in a row; 5 hunger, 6 saturation | recalled | seeds, wheat and bread |
 
-Gaps: farmland is a full block high. Only players trample it. No bone meal, no other crops, animals do not
-follow wheat. Nothing grows in chunks that are not loaded.
+Gaps: farmland is a full block high. Only players trample it. No bone meal, no other crops. Nothing grows in chunks that are not loaded.

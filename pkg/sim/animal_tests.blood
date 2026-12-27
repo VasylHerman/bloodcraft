@@ -1,0 +1,137 @@
+namespace sim
+
+priv fn only(mut g: Game, n: u64, ticks: u32) {
+    for _ in 0..ticks {
+        g.mobs.truncate(n)
+        g.tick()
+    }
+    g.mobs.truncate(n)
+}
+
+/// Look at a mob and use an item on it once.
+priv fn offer(mut g: Game, i: u64, id: u8, n: u8) {
+    let m = g.mobs[i].body
+    let e = g.eye()
+    let d = Vec3 { x: m.pos.x - e.x, y: m.pos.y + m.height / 2.0 - e.y, z: m.pos.z - e.z }
+    g.me.yaw = std.f64.atan2(-d.x, -d.z)
+    g.me.use_wait = 0
+    use_once(mut g, id, n, std.f64.atan2(d.y, (d.x * d.x + d.z * d.z).sqrt()))
+}
+
+test "animals follow food" {
+    for (kind, food, other) in [(PIG, core.item.WHEAT, core.item.SEEDS), (SHEEP, core.item.WHEAT, core.item.APPLE), (CHICKEN, core.item.SEEDS, core.item.WHEAT)] {
+        let g = arena()
+        g.mobs.clear()
+        mob_at(mut g, kind, 24.5, 32.5)
+        g.me.slots[0] = core.item.Stack { id: food, n: 1 }
+        only(mut g, 1, 160)
+        let d = flat(g.mobs[0].body.pos, g.me.body.pos)
+        assert d < 2.1 && d > 1.0
+        let m = g.mobs[0]
+        assert g.wish(0) is .Some(_)
+        g.me.slots[0].id = other
+        assert g.wish(0) is .None
+        g.me.slots[0].id = food
+        g.mobs[0].body.pos.z = 34.6
+        assert g.wish(0) is .None && m.dying == 0
+    }
+}
+
+test "fed pairs have young" {
+    let g = arena()
+    g.mobs.clear()
+    mob_at(mut g, SHEEP, 23.5, 22.5)
+    mob_at(mut g, SHEEP, 25.5, 22.5)
+    offer(mut g, 0, core.item.WHEAT, 5)
+    assert g.mobs[0].love > 590 && g.mobs[0].kept && g.me.slots[0].n == 4 && g.mobs[1].love == 0
+    // already in love: keeps the wheat
+    g.me.slots[0].n = 5
+    offer(mut g, 0, core.item.WHEAT, 5)
+    assert g.me.slots[0].n == 5
+    offer(mut g, 1, core.item.WHEAT, 5)
+    g.me.slots[0] = core.item.Stack {}
+    for _ in 0..200u32 { if g.mobs.len() < 3 { only(mut g, 3, 1) } }
+    assert g.mobs.len() == 3 && g.mobs[2].kind == SHEEP && g.mobs[2].age < -23000 && g.mobs[2].kept && g.mobs[2].body.half == 0.225
+    assert g.mobs[0].love == 0 && g.mobs[0].age > 5000 && g.mobs[1].age > 5000
+    // too soon for more
+    offer(mut g, 0, core.item.WHEAT, 5)
+    assert g.mobs[0].love == 0 && g.me.slots[0].n == 5
+    g.mobs[0].age = 0
+    g.mobs[0].love = 100
+    g.damage_mob(0, 1.0)
+    assert g.mobs[0].love == 0
+}
+
+test "young ones grow up" {
+    let g = arena()
+    g.mobs.clear()
+    let m = Mob.new(PIG, Vec3 { x: 24.5, y: 11.0, z: 22.5 })
+    m.age = -1000
+    m.fit()
+    g.mobs.push(m)
+    offer(mut g, 0, core.item.WHEAT, 1)
+    assert g.mobs[0].age >= -900 && g.mobs[0].age < -880 && g.me.slots[0].n == 0
+    // no room to grow in a gap one block wide with a low roof
+    g.mobs[0].age = -2
+    g.mobs[0].body.pos = Vec3 { x: 24.25, y: 11.0, z: 18.5 }
+    put_block(mut g, 23, 11, 18, core.block.STONE)
+    let k = g.mobs[0]
+    for _ in 0..10u32 { g.live(mut k) }
+    assert k.age == -1 && k.body.half < 0.3
+    put_block(mut g, 23, 11, 18, core.block.AIR)
+    g.live(mut k)
+    assert k.age == 0 && k.body.half == 0.45
+    // the young drop nothing
+    g.drops.clear()
+    g.mobs[0].age = -100
+    g.mobs[0].hurt = 0
+    g.damage_mob(0, 50.0)
+    assert g.drops.len() == 0 && g.mobs[0].dying == 1
+}
+
+test "sheep are shorn" {
+    let i = core.item.IRON
+    assert craft([0, i, 0, i, 0, 0, 0, 0, 0]).id == core.item.SHEARS && craft([i, 0, 0, 0, i, 0, 0, 0, 0]).id == core.item.SHEARS
+    let g = arena()
+    g.mobs.clear()
+    mob_at(mut g, SHEEP, 24.5, 22.5)
+    offer(mut g, 0, core.item.SHEARS, 1)
+    let wool: u32 = 0
+    for d in g.drops { if d.s.id == core.block.WOOL { wool += 1 } }
+    assert wool >= 1 && wool <= 3 && g.mobs[0].bare && g.mobs[0].kept && g.me.slots[0].dmg == 1
+    offer(mut g, 0, core.item.SHEARS, 1)
+    assert g.me.slots[0].dmg == 0
+    // stone grows no wool, grass does
+    let m = g.mobs[0]
+    for _ in 0..20000u32 { g.live(mut m) }
+    assert m.bare
+    put_block(mut g, cell_of(m.body.pos.x), 10, cell_of(m.body.pos.z), core.block.GRASS)
+    for _ in 0..20000u32 { g.live(mut m) }
+    assert !m.bare
+    g.drops.clear()
+    g.mobs[0].hurt = 0
+    g.damage_mob(0, 50.0)
+    for d in g.drops { assert d.s.id != core.block.WOOL }
+}
+
+test "looked-after animals stay" {
+    let g = arena()
+    g.mobs.clear()
+    mob_at(mut g, PIG, 24.5, 30.5)
+    mob_at(mut g, PIG, 24.5, 32.5)
+    g.mobs[0].kept = true
+    for i in 0..2u64 { g.mobs[i].body.pos.x = 5000.0 }
+    g.tick()
+    assert g.mobs.len() >= 1 && g.mobs[0].kept && g.mobs[0].body.pos.x == 5000.0
+    for m in g.mobs { assert m.kept || m.body.pos.x < 5000.0 }
+    // the limit
+    g.mobs.clear()
+    mob_at(mut g, SHEEP, 24.5, 22.5)
+    for _ in 0..MAX_KEPT {
+        let m = Mob.new(PIG, Vec3 { x: 40.5, y: 11.0, z: 40.5 })
+        m.kept = true
+        g.mobs.push(m)
+    }
+    offer(mut g, 0, core.item.WHEAT, 5)
+    assert g.mobs[0].love == 0 && g.me.slots[0].n == 5
+}

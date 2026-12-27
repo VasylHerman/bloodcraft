@@ -14,7 +14,7 @@ pub const FRIENDS: f32 = 103.0
 pub const PLATES: f32 = 110.0
 /// Bone, then a skull's face.
 pub const BONES: f32 = 137.0
-/// Spider, its face, chicken, its face, beak.
+/// Spider, its face, chicken, its face, beak, shears, heart.
 pub const CRITTERS: f32 = 144.0
 
 priv fn mixd(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
@@ -94,7 +94,7 @@ pub fn Game.hud(g: Game, mut out: [u32]) requires out.len() >= HUD_WORDS {
 struct Part { px: f64, py: f64, pz: f64, oy: f64, oz: f64, hx: f64, hy: f64, hz: f64, pitch: f64, tile: f32, front: f32 }
 
 @derive(Copy)
-struct Pose { pos: Vec3, yaw: f64, light: u32, tint: f32, lying: bool = false }
+struct Pose { pos: Vec3, yaw: f64, light: u32, tint: f32, lying: bool = false, size: f64 = 1.0 }
 
 /// A part of a standing body, tipped onto its back.
 priv fn lay(p: Part) -> Part { Part { px: p.px, py: 0.14, pz: -0.9, oy: p.py + p.oy, oz: p.pz + p.oz, hx: p.hx, hy: p.hy, hz: p.hz, pitch: std.f64.PI / 2.0, tile: p.tile, front: p.front } }
@@ -102,12 +102,13 @@ priv fn lay(p: Part) -> Part { Part { px: p.px, py: 0.14, pz: -0.9, oy: p.py + p
 priv fn put(mut out: [f32], mut n: u64, e: Pose, part: Part) {
     if (n + 1) * BOX > out.len() { return }
     let p = if e.lying { lay(part) } else { part }
+    let k = e.size
     let s = e.yaw.sin()
     let c = e.yaw.cos()
     let v: [f32; 16] = [
-        (e.pos.x + p.px * c + p.pz * s).to_f32(), (e.pos.y + p.py).to_f32(), (e.pos.z - p.px * s + p.pz * c).to_f32(), e.yaw.to_f32(),
-        0.0, p.oy.to_f32(), p.oz.to_f32(), p.pitch.to_f32(),
-        p.hx.to_f32(), p.hy.to_f32(), p.hz.to_f32(), p.tile,
+        (e.pos.x + (p.px * c + p.pz * s) * k).to_f32(), (e.pos.y + p.py * k).to_f32(), (e.pos.z + (p.pz * c - p.px * s) * k).to_f32(), e.yaw.to_f32(),
+        0.0, (p.oy * k).to_f32(), (p.oz * k).to_f32(), p.pitch.to_f32(),
+        (p.hx * k).to_f32(), (p.hy * k).to_f32(), (p.hz * k).to_f32(), p.tile,
         p.front, (e.light >> 4).to_f32(), (e.light & 15).to_f32(), e.tint,
     ]
     for i in 0..BOX { out[n * BOX + i] = v[i] }
@@ -161,6 +162,7 @@ priv fn friend(mut out: [f32], mut n: u64, e: Pose, m: Mob, swing: f64, icon: u8
 pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
     let n: u64 = 0
     for m in g.mobs {
+        if m.kept && flat(m.body.pos, g.me.body.pos) > SIGHT { continue }
         let pos = between(m.prev, m.body.pos, t)
         let turn = m.yaw - m.prev_yaw
         let e = Pose {
@@ -169,8 +171,14 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
             light: g.grid.light_at(cell_of(pos.x), cell_of(pos.y + 0.5), cell_of(pos.z)),
             tint: if m.hurt > 0 || m.dying > 0 { 1.0 } else { 0.0 },
             lying: m.gear & LYING != 0,
+            size: if m.age < 0 { 0.5 } else { 1.0 },
         }
         let a = m.phase.sin() * 0.8 * m.pace
+        if m.love > 0 {
+            let time = g.time.to_f64() + t
+            let up = Pose { pos: Vec3 { x: pos.x, y: pos.y + Mob.new(m.kind, pos).body.height + 0.45 + (time * 0.2).sin() * 0.08, z: pos.z }, yaw: time * 0.12, light: e.light, tint: 0.0 }
+            put(mut out, mut n, up, Part { px: 0.0, py: 0.0, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.16, hy: 0.16, hz: 0.01, pitch: 0.0, tile: CRITTERS + 6.0, front: CRITTERS + 6.0 })
+        }
         if m.kind == PIG {
             put(mut out, mut n, e, Part { px: 0.0, py: 0.6, pz: 0.05, oy: 0.0, oz: 0.0, hx: 0.31, hy: 0.25, hz: 0.45, pitch: 0.0, tile: SKIN, front: SKIN })
             put(mut out, mut n, e, Part { px: 0.0, py: 0.72, pz: -0.6, oy: 0.0, oz: 0.0, hx: 0.25, hy: 0.25, hz: 0.25, pitch: 0.0, tile: SKIN, front: SKIN + 1.0 })
@@ -181,7 +189,11 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
                 put(mut out, mut n, e, Part { px: x, py: 0.37, pz: z, oy: -0.185, oz: 0.0, hx: 0.12, hy: 0.185, hz: 0.12, pitch: w, tile: SKIN, front: SKIN })
             }
         } else if m.kind == SHEEP {
-            put(mut out, mut n, e, Part { px: 0.0, py: 0.85, pz: 0.05, oy: 0.0, oz: 0.0, hx: 0.36, hy: 0.33, hz: 0.52, pitch: 0.0, tile: FLEECE, front: FLEECE })
+            if m.bare {
+                put(mut out, mut n, e, Part { px: 0.0, py: 0.8, pz: 0.05, oy: 0.0, oz: 0.0, hx: 0.25, hy: 0.25, hz: 0.45, pitch: 0.0, tile: FLEECE + 2.0, front: FLEECE + 2.0 })
+            } else {
+                put(mut out, mut n, e, Part { px: 0.0, py: 0.85, pz: 0.05, oy: 0.0, oz: 0.0, hx: 0.36, hy: 0.33, hz: 0.52, pitch: 0.0, tile: FLEECE, front: FLEECE })
+            }
             put(mut out, mut n, e, Part { px: 0.0, py: 1.12, pz: -0.62, oy: 0.0, oz: 0.0, hx: 0.19, hy: 0.19, hz: 0.22, pitch: 0.0, tile: FLEECE, front: FLEECE + 1.0 })
             for k in 0..4u32 {
                 let x = if k & 1 == 0 { 0.19 } else { -0.19 }

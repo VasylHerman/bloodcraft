@@ -319,6 +319,21 @@ fn Game.use_up(mut g: Game, amount: u16) {
     g.me.slots[g.me.selected] = s
 }
 
+/// The first living mob on a ray.
+priv fn Game.aimed(g: Game, e: Vec3, d: Vec3, reach: f64) -> Option<u64> {
+    let best = reach
+    let target: Option<u64> = .None
+    for i in 0..g.mobs.len() {
+        let m = g.mobs[i]
+        if m.dying > 0 { continue }
+        if ray_box(e, d, m.body.pos, m.body.half, m.body.height, best) is .Some(t) {
+            best = t
+            target = .Some(i)
+        }
+    }
+    target
+}
+
 priv fn Game.attack_or_dig(mut g: Game) {
     let clicked = g.me.pressed & ATTACK != 0 && g.me.screen == CLOSED
     if !clicked && !g.down(ATTACK) {
@@ -332,16 +347,7 @@ priv fn Game.attack_or_dig(mut g: Game) {
     let item = g.me.slots[g.me.selected].id
     if clicked {
         let best: f64 = if hit is .Some(h) { std.f64.min(h.dist, HIT_REACH) } else { HIT_REACH }
-        let target: Option<u64> = .None
-        for i in 0..g.mobs.len() {
-            let m = g.mobs[i]
-            if m.dying > 0 { continue }
-            if ray_box(e, d, m.body.pos, m.body.half, m.body.height, best) is .Some(t) {
-                best = t
-                target = .Some(i)
-            }
-        }
-        if target is .Some(i) {
+        if g.aimed(e, d, best) is .Some(i) {
             g.strike(i, item)
             return
         }
@@ -412,7 +418,16 @@ priv fn Game.use_item(mut g: Game) {
         return
     }
     if !clicked && g.me.use_wait > 0 { return }
-    if raycast(g.grid, g.eye(), facing(g.me.yaw, g.me.pitch), REACH) is .Some(h) {
+    let hit = raycast(g.grid, g.eye(), facing(g.me.yaw, g.me.pitch), REACH)
+    if s.n > 0 {
+        let reach: f64 = if hit is .Some(h) { std.f64.min(h.dist, HIT_REACH) } else { HIT_REACH }
+        if g.aimed(g.eye(), facing(g.me.yaw, g.me.pitch), reach) is .Some(i) && g.care(i, s) {
+            g.me.use_wait = 4
+            g.me.eating = 0
+            return
+        }
+    }
+    if hit is .Some(h) {
         let b = g.grid.get(h.x, h.y, h.z)
         if core.block.is_door(b) && !g.down(SNEAK) {
             if clicked { g.swing_door(h.x, h.y, h.z) }

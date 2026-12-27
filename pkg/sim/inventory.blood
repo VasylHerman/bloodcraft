@@ -48,7 +48,8 @@ const G: u8 = core.item.WHEAT
 
 const T: u8 = core.item.STRING
 
-const RECIPES: [Recipe; 14] = [
+const RECIPES: [Recipe; 15] = [
+    Recipe { w: 2, h: 2, cells: [0, I, I, 0, 0, 0, 0, 0, 0], out: core.item.SHEARS, n: 1 },
     Recipe { w: 3, h: 3, cells: [0, S, T, S, 0, T, 0, S, T], out: core.item.BOW, n: 1 },
     Recipe { w: 1, h: 3, cells: [core.item.FLINT, S, core.item.FEATHER, 0, 0, 0, 0, 0, 0], out: core.item.ARROW, n: 4 },
     Recipe { w: 3, h: 3, cells: [S, 0, S, S, S, S, S, 0, S], out: core.block.LADDER, n: 3 },
