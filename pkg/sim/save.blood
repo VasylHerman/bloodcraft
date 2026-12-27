@@ -1,14 +1,18 @@
 /// Player save: a flat list of words. Chunks are saved separately by `world.encode`.
 namespace sim
 
-/// 2 adds chests after the furnaces, 3 the bed after those.
-const SAVE_VERSION: u32 = 3
+/// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops.
+const SAVE_VERSION: u32 = 4
 const STACKS: u64 = 45
 const FIXED: u64 = 65
 const FURNACE_WORDS: u64 = 9
 const MAX_FURNACES: u64 = 1024
 const CHEST_WORDS: u64 = 30
-pub const SAVE_WORDS: u64 = 40960
+const MOB_WORDS: u64 = 10
+const MAX_MOBS: u64 = 64
+const DROP_WORDS: u64 = 9
+const MAX_DROPS: u64 = 256
+pub const SAVE_WORDS: u64 = 49152
 
 priv fn put_f64(mut out: [u32], at: u64, v: f64) {
     let b = v.to_bits()
@@ -16,6 +20,14 @@ priv fn put_f64(mut out: [u32], at: u64, v: f64) {
     out[at + 1] = (b >> 32).to_u32()
 }
 priv fn get_f64(d: [u32], at: u64) -> f64 { std.f64.from_bits(d[at].to_u64() | (d[at + 1].to_u64() << 32)) }
+
+priv fn put_vec(mut out: [u32], at: u64, v: Vec3) {
+    put_f64(mut out, at, v.x)
+    put_f64(mut out, at + 2, v.y)
+    put_f64(mut out, at + 4, v.z)
+}
+priv fn get_vec(d: [u32], at: u64) -> Vec3 { Vec3 { x: get_f64(d, at), y: get_f64(d, at + 2), z: get_f64(d, at + 4) } }
+priv fn sane(p: Vec3) -> bool { p.x.abs() < 30000000.0 && p.z.abs() < 30000000.0 && p.y.abs() < 1000.0 }
 
 priv fn unpack(w: u32) -> core.item.Stack {
     let s = core.item.Stack { id: w.to_u8(), n: (w >> 8).to_u8(), dmg: (w >> 16).to_u16() }
@@ -68,7 +80,32 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
     out[at] = c.x.to_u32()
     out[at + 1] = c.y.to_u32()
     out[at + 2] = c.z.to_u32()
-    at + 3
+    at += 3
+    let counts = at
+    at += 2
+    let mobs: u32 = 0
+    for m in g.mobs {
+        if m.dying > 0 || mobs.to_u64() >= MAX_MOBS { continue }
+        out[at] = m.kind.to_u32()
+        put_vec(mut out, at + 1, m.body.pos)
+        out[at + 7] = m.yaw.to_f32().to_bits()
+        put_f64(mut out, at + 8, m.health)
+        at += MOB_WORDS
+        mobs += 1
+    }
+    let drops: u32 = 0
+    for d in g.drops {
+        if drops.to_u64() >= MAX_DROPS { break }
+        put_vec(mut out, at, d.body.pos)
+        out[at + 6] = pack(d.s)
+        out[at + 7] = d.age
+        out[at + 8] = d.delay
+        at += DROP_WORDS
+        drops += 1
+    }
+    out[counts] = mobs
+    out[counts + 1] = drops
+    at
 }
 
 /// Restore a save made with the same seed. Returns false, changing nothing, if it is malformed.
@@ -86,11 +123,20 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     if boxes > MAX_CHESTS { return false }
     let after = end + boxes * CHEST_WORDS
     let rest: u64 = if d[0] >= 3 { 3 } else { 0 }
-    if d.len() != after + rest { return false }
+    let living = after + rest
+    let mobs: u64 = 0
+    let drops: u64 = 0
+    if d[0] >= 4 {
+        if d.len() < living + 2 { return false }
+        mobs = d[living].to_u64()
+        drops = d[living + 1].to_u64()
+        living += 2
+    }
+    if mobs > MAX_MOBS || drops > MAX_DROPS || d.len() != living + mobs * MOB_WORDS + drops * DROP_WORDS { return false }
     let pos = Vec3 { x: get_f64(d, 4), y: get_f64(d, 6), z: get_f64(d, 8) }
     let health = get_f64(d, 10)
     let saturation = get_f64(d, 12)
-    if !(pos.x.abs() < 30000000.0 && pos.z.abs() < 30000000.0 && pos.y.abs() < 1000.0) { return false }
+    if !sane(pos) { return false }
     if !(health >= 0.0 && health <= 20.0 && saturation >= 0.0 && saturation <= 20.0) || d[14] > 20 || d[15] > 8 { return false }
     g.time = d[2].to_u64() | (d[3].to_u64() << 32)
     g.body = Body { pos, half: HALF, height: TALL }
@@ -116,6 +162,8 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
         for k in 0..27u64 { c.slots[k] = unpack(d[at + 3 + k]) }
         g.chests.push(c)
     }
+    // after `close_screen`, which may throw items
+    if d[0] >= 4 { g.load_living(d, living, mobs, drops) }
     g.furnaces.clear()
     for i in 0..n {
         let at = FIXED + 1 + i * FURNACE_WORDS
@@ -130,6 +178,34 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
         })
     }
     true
+}
+
+/// Restore mobs and drops, skipping entries that make no sense.
+priv fn Game.load_living(mut g: Game, d: [u32], from: u64, mobs: u64, drops: u64) {
+    g.mobs.clear()
+    let at = from
+    for _ in 0..mobs {
+        let pos = get_vec(d, at + 1)
+        let yaw = std.f32.from_bits(d[at + 7]).to_f64()
+        let health = get_f64(d, at + 8)
+        if d[at] <= ZOMBIE.to_u32() && sane(pos) && health > 0.0 && health <= 20.0 && yaw.abs() < 100.0 {
+            let m = Mob.new(d[at].to_u8(), pos)
+            m.yaw = yaw
+            m.prev_yaw = yaw
+            m.health = health
+            g.mobs.push(m)
+        }
+        at += MOB_WORDS
+    }
+    for _ in 0..drops {
+        let pos = get_vec(d, at)
+        let s = unpack(d[at + 6])
+        if sane(pos) && s.n > 0 && g.drops.len() < MAX_DROPS {
+            g.drop_at(pos, Vec3 {}, s, std.num.min(d[at + 8], 40))
+            g.drops[g.drops.len() - 1].age = d[at + 7]
+        }
+        at += DROP_WORDS
+    }
 }
 
 /// Encode one edited chunk and clear its flag: (cx, cz, length).

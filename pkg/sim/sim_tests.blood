@@ -495,10 +495,10 @@ test "version 1 saves still load" {
     g.furnaces.push(Furnace { x: -5, y: 11, z: 9, burn: 44 })
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    // version 1 had no chest count and no bed
+    // version 1 had no chest count, bed, mobs or drops
     w[0] = 1
     let h = Game.new(1, 2)
-    assert h.load(w.view_of()[0..n - 4])
+    assert h.load(w.view_of()[0..n - 6])
     assert h.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
 
@@ -671,4 +671,54 @@ test "respawning at a bed, or at the spawn when it is gone" {
     g.respawn()
     g.tick()
     assert g.bed is .None && g.body.pos.x == home.x && g.body.pos.z == home.z
+}
+
+test "mobs and drops survive a save" {
+    let g = arena()
+    g.mobs.clear()
+    g.drops.clear()
+    let pig = Mob.new(PIG, Vec3 { x: 20.25, y: 11.0, z: 30.5 })
+    pig.health = 4.0
+    pig.yaw = 1.5
+    g.mobs.push(pig)
+    let dying = Mob.new(ZOMBIE, Vec3 { x: 21.5, y: 11.0, z: 21.5 })
+    dying.dying = 3
+    g.mobs.push(dying)
+    g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 30.5, y: 11.0, z: 21.5 }))
+    g.drop_at(Vec3 { x: 18.5, y: 11.0, z: 18.5 }, Vec3 {}, core.item.Stack { id: core.item.IRON, n: 7 }, 10)
+    g.drops[0].age = 1234
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    let h = Game.new(1, 2)
+    assert h.load(w.view_of()[0..n])
+    assert h.mobs.len() == 2 && h.mobs[0].kind == PIG && h.mobs[0].health == 4.0 && h.mobs[0].yaw == 1.5
+    assert h.mobs[0].body.pos == pig.body.pos && h.mobs[1].kind == ZOMBIE
+    assert h.drops.len() == 1 && h.drops[0].s.n == 7 && h.drops[0].age == 1234
+    // saving what was loaded gives the same words
+    let v = Vec.filled<u32>(SAVE_WORDS, 0)
+    assert h.save(mut v) == n
+    for i in 0..n { assert v[i] == w[i] }
+    assert !h.load(w.view_of()[0..n - 1])
+}
+
+test "the largest save fits its buffer" {
+    assert FIXED + 1 + MAX_FURNACES * FURNACE_WORDS + 1 + MAX_CHESTS * CHEST_WORDS + 5 + MAX_MOBS * MOB_WORDS + MAX_DROPS * DROP_WORDS <= SAVE_WORDS
+}
+
+/// Damaged saves must be refused or loaded, never crash.
+test "scrambled saves do not trap" (seed: u64) {
+    let g = arena()
+    g.mobs.push(Mob.new(PIG, Vec3 { x: 20.5, y: 11.0, z: 30.5 }))
+    g.drop_at(Vec3 { x: 18.5, y: 11.0, z: 18.5 }, Vec3 {}, core.item.Stack { id: core.item.IRON, n: 7 }, 10)
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    let r = core.Rng { s: seed.to_u32() * 31 + 7 }
+    for _ in 0..200u32 {
+        let v = Vec.filled<u32>(n, 0)
+        for i in 0..n { v[i] = w[i] }
+        for _ in 0..3u32 { v[2 + r.below((n - 2).to_u32()).to_u64()] = r.next() }
+        let h = arena()
+        if h.load(v) { run(mut h, 3) }
+        assert h.mobs.len() <= MAX_MOBS + 2 && h.health <= 20.0
+    }
 }

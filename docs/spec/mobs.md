@@ -18,4 +18,6 @@
 | Mob steps | one per 1.6 blocks walked, heard to 16 blocks | guess | zombies are heard coming |
 | Direction | sounds pan left and right of the view | guess | sounds pan |
 
-Gaps: mobs and dropped items are not saved.
+| Saving | position, facing, health of mobs; stack, age, pickup delay of dropped items | our own | mobs and drops survive a save |
+
+Gaps: speed, panic and paths of mobs are not saved.
