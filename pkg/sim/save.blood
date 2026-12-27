@@ -133,13 +133,13 @@ pub fn Game.next_save(mut g: Game, mut cells: [u8], mut out: [u8]) -> Option<(i3
     .None
 }
 
-/// Wake flowing water and loose sand after loading an edited chunk.
+/// Wake flowing water, loose sand, leaves and saplings after loading an edited chunk.
 pub fn Game.wake_chunk(mut g: Game, cx: i32, cz: i32) {
     for z in 0..16i32 {
         for x in 0..16i32 {
             for y in 1..world.H {
                 let b = g.grid.get(cx * 16 + x, y, cz * 16 + z)
-                if (core.block.is_water(b) && b != core.block.WATER) || core.block.falls(b) { g.touch(cx * 16 + x, y, cz * 16 + z) }
+                if (core.block.is_water(b) && b != core.block.WATER) || core.block.falls(b) || b == core.block.LEAVES || b == core.block.SAPLING { g.touch(cx * 16 + x, y, cz * 16 + z) }
             }
         }
     }

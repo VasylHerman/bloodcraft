@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 74
+pub const TILES: u32 = 75
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -157,7 +157,7 @@ pub const TOOL_TILES: u32 = 41
 pub const SKIN_TILES: u32 = 61
 /// Cracks: 0..=3, darkening overlays.
 pub const CRACK_TILES: u32 = 68
-/// Chest top and side.
+/// Chest top, chest side, sapling.
 pub const CHEST_TILES: u32 = 72
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
@@ -167,7 +167,14 @@ pub fn icon(id: u8) -> u32 {
     TOOL_TILES + (id - core.item.TOOL).to_u32()
 }
 
+priv fn sapling_tile(x: i32, y: i32) -> u32 {
+    let d = (x * 2 - 15).abs() + (y * 2 - 20).abs()
+    if y < 7 && x > 6 && x < 9 { return hex(0x6b5232, 235) }
+    if d < 13 && rnd(36, x, y) > 50 { hex(0x4f9a34, 170 + rnd(37, x, y) / 3) } else { 0 }
+}
+
 priv fn chest_tile(k: u32, x: i32, y: i32) -> u32 {
+    if k == 2 { return sapling_tile(x, y) }
     if k == 1 && x > 6 && x < 9 && y > 7 && y < 12 { return hex(0xd8d8d8, if y == 9 { 150 } else { 250 }) }
     if x == 0 || x == 15 || y == 0 || y == 15 || (k == 1 && y == 10) { return hex(0x4a3015, 240) }
     hex(0xa8712c, 215 + rnd(35, x / 5, y) / 6)
@@ -185,7 +192,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 18944 {
+pub fn paint(mut out: [u32]) requires out.len() >= 19200 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

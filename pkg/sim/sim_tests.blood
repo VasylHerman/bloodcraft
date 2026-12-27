@@ -501,3 +501,104 @@ test "version 1 saves still load" {
     assert h.load(w.view_of()[0..n - 1])
     assert h.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
+
+priv fn count_blocks(g: Game, b: u8) -> u64 {
+    let n: u64 = 0
+    for z in 10..40i32 { for x in 10..40i32 { for y in 11..30i32 { if g.grid.get(x, y, z) == b { n += 1 } } } }
+    n
+}
+
+test "natural trees never decay" {
+    let g = Game.new(5, 2)
+    let c = Vec.filled<u8>(world.CHUNK_CELLS, 0)
+    for z in -1..=6i32 { for x in -1..=6i32 { world.generate(5, x, z, mut c); g.grid.insert(x, z, c) } }
+    let leaves: u64 = 0
+    for z in 0..96i32 { for x in 0..96i32 { for y in 60..110i32 {
+        if g.grid.get(x, y, z) != core.block.LEAVES { continue }
+        leaves += 1
+        assert held_by_log(g.grid, x, y, z)
+    } } }
+    assert leaves > 300
+}
+
+test "saplings grow into trees" {
+    let g = arena()
+    put_block(mut g, 20, 10, 20, core.block.DIRT)
+    put_block(mut g, 20, 11, 20, core.block.SAPLING)
+    for _ in 0..60000u32 {
+        g.time = 6000
+        // stop the clock at noon by running due updates directly
+        for i in 0..g.updates.list.len() { g.updates.list[i].due = 0 }
+        g.run_updates()
+        if g.grid.get(20, 11, 20) == core.block.LOG { break }
+    }
+    let logs = count_blocks(g, core.block.LOG)
+    assert logs >= 4 && logs <= 6 && count_blocks(g, core.block.LEAVES) > 30
+}
+
+test "saplings need soil, light and room" {
+    let g = arena()
+    g.slots[0] = core.item.Stack { id: core.block.SAPLING, n: 1 }
+    g.pitch = -0.7
+    g.pressed = USE
+    g.buttons = USE
+    g.tick()
+    assert g.slots[0].n == 1
+    put_block(mut g, 20, 10, 20, core.block.DIRT)
+    put_block(mut g, 20, 11, 20, core.block.SAPLING)
+    put_block(mut g, 20, 13, 20, core.block.STONE)
+    assert !g.grow_tree(20, 11, 20)
+    // losing the soil pops it at once, although a growth check is waiting
+    put_block(mut g, 20, 10, 20, core.block.AIR)
+    run(mut g, 3)
+    assert g.grid.get(20, 11, 20) == core.block.AIR && g.drops.len() == 1
+}
+
+test "a tree does not grow into the player" {
+    let g = arena()
+    put_block(mut g, 24, 10, 24, core.block.DIRT)
+    put_block(mut g, 24, 11, 24, core.block.SAPLING)
+    assert !g.grow_tree(24, 11, 24)
+}
+
+test "leaves decay once the trunk is gone" {
+    let saplings: u64 = 0
+    let dropped: u64 = 0
+    for k in 0..8u32 {
+        let g = arena()
+        g.rng.s = k * 77 + 5
+        put_block(mut g, 30, 10, 30, core.block.DIRT)
+        assert g.grow_tree(30, 11, 30)
+        run(mut g, 200)
+        let whole = count_blocks(g, core.block.LEAVES)
+        assert whole > 30
+        // one log left still holds everything
+        let top: i32 = 11
+        while g.grid.get(30, top + 1, 30) == core.block.LOG { top += 1 }
+        for y in 11..top { put_block(mut g, 30, y, 30, core.block.AIR) }
+        run(mut g, 400)
+        assert count_blocks(g, core.block.LEAVES) == whole
+        put_block(mut g, 30, top, 30, core.block.AIR)
+        run(mut g, 900)
+        assert count_blocks(g, core.block.LEAVES) == 0
+        for d in g.drops {
+            dropped += 1
+            if d.s.id == core.block.SAPLING { saplings += 1 }
+        }
+    }
+    assert saplings > 4 && dropped < 60
+}
+
+test "growth and decay go on after loading" {
+    let g = arena()
+    let c = Vec.filled<u8>(world.CHUNK_CELLS, core.block.AIR)
+    c[world.cell(4, 11, 4)] = core.block.LEAVES
+    c[world.cell(8, 10, 8)] = core.block.DIRT
+    c[world.cell(8, 11, 8)] = core.block.SAPLING
+    g.grid.remove(g.grid.slot(2, 2))
+    g.grid.insert(2, 2, c)
+    g.wake_chunk(2, 2)
+    assert g.updates.list.len() == 2
+    run(mut g, 100)
+    assert g.grid.get(36, 11, 36) == core.block.AIR && g.grid.get(40, 11, 40) == core.block.SAPLING
+}

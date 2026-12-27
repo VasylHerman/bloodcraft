@@ -1,0 +1,84 @@
+/// Leaf decay and sapling growth. Runs from the block update queue.
+namespace sim
+
+const HOLD: u8 = 6
+/// Side of the box a search can reach.
+const SPAN: i32 = 13
+const GROW_CHECK: u64 = 200
+const GROW_ODDS: u32 = 30
+
+const AROUND: [(i32, i32, i32); 6] = [(0, -1, 0), (-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, 1, 0)]
+
+/// Whether a leaf reaches a log within `HOLD` steps through leaves. Unloaded cells count as logs.
+pub fn held_by_log(g: world.Grid, x: i32, y: i32, z: i32) -> bool {
+    let seen: [bool; 2197] = [false; 2197]
+    let queue: [(i32, i32, i32, u8); 2197] = [(0i32, 0i32, 0i32, 0u8); 2197]
+    queue[0] = (0, 0, 0, 0)
+    seen[(6 * SPAN * SPAN + 6 * SPAN + 6).to_u64()] = true
+    let head: u64 = 0
+    let tail: u64 = 1
+    while head < tail {
+        let (dx, dy, dz, steps) = queue[head]
+        head += 1
+        for (ax, ay, az) in AROUND {
+            let nx = dx + ax
+            let ny = dy + ay
+            let nz = dz + az
+            if y + ny < 0 || y + ny >= world.H { continue }
+            let b = g.get(x + nx, y + ny, z + nz)
+            if b == core.block.LOG || b == core.block.VOID { return true }
+            if b != core.block.LEAVES || steps + 1 >= HOLD { continue }
+            let i = (((ny + 6) * SPAN + nz + 6) * SPAN + nx + 6).to_u64()
+            if seen[i] { continue }
+            seen[i] = true
+            queue[tail] = (nx, ny, nz, steps + 1)
+            tail += 1
+        }
+    }
+    false
+}
+
+pub fn Game.decay(mut g: Game, x: i32, y: i32, z: i32) {
+    if held_by_log(g.grid, x, y, z) { return }
+    let _ = g.set_block(x, y, z, core.block.AIR)
+    let id = yields(core.block.LEAVES, g.rng.next())
+    if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: 1 }) }
+}
+
+pub fn Game.sprout(mut g: Game, x: i32, y: i32, z: i32) {
+    if !supported(g.grid, core.block.SAPLING, x, y, z) {
+        g.pop_block(x, y, z, 0)
+        return
+    }
+    if g.internal_light(x, y, z) >= 9.0 && g.rng.below(GROW_ODDS) == 0 && g.grow_tree(x, y, z) { return }
+    g.updates.push(g.grid, x, y, z, g.time + GROW_CHECK)
+}
+
+/// Raise a tree from a sapling. False when something, or someone, is in the way of the trunk.
+pub fn Game.grow_tree(mut g: Game, x: i32, y: i32, z: i32) -> bool {
+    let top = y + 3 + g.rng.below(3).to_i32()
+    if top + 1 >= world.H { return false }
+    for yy in (y + 1)..=(top + 1) {
+        let b = g.grid.get(x, yy, z)
+        if !core.block.is_replaceable(b) && b != core.block.LEAVES { return false }
+    }
+    let trunk = Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 }
+    let tall = (top - y + 1).to_f64()
+    if overlap(trunk, 0.5, tall, g.body.pos, HALF, TALL) { return false }
+    for m in g.mobs { if overlap(trunk, 0.5, tall, m.body.pos, m.body.half, m.body.height) { return false } }
+    for yy in y..=top { let _ = g.set_block(x, yy, z, core.block.LOG) }
+    for yy in (top - 2)..=(top + 1) {
+        let rad: i32 = if yy >= top { 1 } else { 2 }
+        for dz in -rad..=rad {
+            for dx in -rad..=rad {
+                let corner = dx.abs() == rad && dz.abs() == rad
+                if corner && (yy > top || g.rng.next() & 1 == 0) { continue }
+                if g.grid.get(x + dx, yy, z + dz) != core.block.AIR { continue }
+                let c = Vec3 { x: (x + dx).to_f64() + 0.5, y: yy.to_f64(), z: (z + dz).to_f64() + 0.5 }
+                if overlap(c, 0.5, 1.0, g.body.pos, HALF, TALL) { continue }
+                let _ = g.set_block(x + dx, yy, z + dz, core.block.LEAVES)
+            }
+        }
+    }
+    true
+}

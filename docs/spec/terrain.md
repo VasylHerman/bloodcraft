@@ -10,4 +10,4 @@
 | Ores | random walks through stone. Tops: coal 110, iron 64, gold 32, diamond 16 | guess | - |
 | Trees | 4-6 log trunk, two wide and two narrow leaf layers, from a jittered world grid | guess | tree canopies continue |
 
-Gaps: veins are clipped at chunk borders. No lava, structures, rivers or saplings.
+Gaps: veins are clipped at chunk borders. No lava, structures or rivers.

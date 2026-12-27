@@ -31,7 +31,8 @@ pub const SNOW_GRASS: u8 = 32
 pub const CACTUS: u8 = 33
 pub const SANDSTONE: u8 = 34
 pub const CHEST: u8 = 35
-pub const COUNT: u8 = 36
+pub const SAPLING: u8 = 36
+pub const COUNT: u8 = 37
 /// Fills unloaded chunks: solid and opaque, never meshed.
 pub const VOID: u8 = 255
 
@@ -52,7 +53,7 @@ priv fn flags_of(b: u64) -> u8 {
     if b == GLASS.to_u64() || b == CACTUS.to_u64() { return SOLID | CUTOUT }
     if b == TORCH.to_u64() { return CUTOUT }
     if b == TALL_GRASS.to_u64() { return CUTOUT | CROSS | REPLACEABLE }
-    if b == FLOWER_RED.to_u64() || b == FLOWER_YELLOW.to_u64() { return CUTOUT | CROSS }
+    if b == SAPLING.to_u64() || b == FLOWER_RED.to_u64() || b == FLOWER_YELLOW.to_u64() { return CUTOUT | CROSS }
     OPAQUE | SOLID
 }
 
@@ -80,7 +81,7 @@ pub fn emission(b: u8) -> u32 {
 }
 
 /// Needs a solid block below, or breaks.
-pub fn needs_support(b: u8) -> bool { b == TORCH || b == TALL_GRASS || b == FLOWER_RED || b == FLOWER_YELLOW || b == CACTUS }
+pub fn needs_support(b: u8) -> bool { b == TORCH || b == TALL_GRASS || b == FLOWER_RED || b == FLOWER_YELLOW || b == CACTUS || b == SAPLING }
 pub fn falls(b: u8) -> bool { b == SAND || b == GRAVEL }
 
 /// Texture layer for a face: 0..=5 is -x +x -y +y -z +z.
@@ -114,6 +115,7 @@ pub fn texture(b: u8, face: u32) -> u32 {
         33 => if top || bottom { 30 } else { 29 },
         34 => 31,
         35 => if top || bottom { 72 } else { 73 },
+        36 => 74,
         _ => 17,
     }
 }
@@ -144,7 +146,7 @@ pub fn mining(b: u8) -> Mining {
         13 | 14 => Mining { hardness: 3.0, tool: PICKAXE, level: 3 },
         25 | 35 => Mining { hardness: 2.5, tool: AXE, level: 0 },
         26 | 27 => Mining { hardness: 3.5, tool: PICKAXE, level: 1 },
-        28 | 29 | 30 | 31 => Mining { hardness: 0.0, tool: NO_TOOL, level: 0 },
+        28 | 29 | 30 | 31 | 36 => Mining { hardness: 0.0, tool: NO_TOOL, level: 0 },
         33 => Mining { hardness: 0.4, tool: NO_TOOL, level: 0 },
         34 => Mining { hardness: 0.8, tool: PICKAXE, level: 1 },
         _ => Mining { hardness: -1.0, tool: NO_TOOL, level: 0 },

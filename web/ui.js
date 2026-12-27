@@ -1,7 +1,7 @@
 // HUD, inventory screens and menus. Shows state from wasm and sends back clicks; no rules here.
 const NAMES = {
   1: 'Stone', 2: 'Grass block', 3: 'Dirt', 4: 'Cobblestone', 5: 'Planks', 6: 'Sand', 7: 'Gravel', 8: 'Log', 9: 'Leaves', 10: 'Glass', 11: 'Coal ore', 12: 'Iron ore', 13: 'Gold ore', 14: 'Diamond ore',
-  25: 'Crafting table', 26: 'Furnace', 28: 'Torch', 29: 'Tall grass', 30: 'Red flower', 31: 'Yellow flower', 32: 'Snowy grass', 33: 'Cactus', 34: 'Sandstone', 35: 'Chest',
+  25: 'Crafting table', 26: 'Furnace', 28: 'Torch', 29: 'Tall grass', 30: 'Red flower', 31: 'Yellow flower', 32: 'Snowy grass', 33: 'Cactus', 34: 'Sandstone', 35: 'Chest', 36: 'Sapling',
   64: 'Stick', 65: 'Coal', 66: 'Iron ingot', 67: 'Gold ingot', 68: 'Diamond', 69: 'Apple', 70: 'Raw pork', 71: 'Cooked pork', 72: 'Rotten meat',
 }
 const TIERS = ['Wooden', 'Stone', 'Iron', 'Golden', 'Diamond'], CLASSES = ['pickaxe', 'shovel', 'axe', 'sword']
