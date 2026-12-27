@@ -1,0 +1,20 @@
+namespace sim
+
+test "streaming loads nearest first, meshes ready chunks and drops far ones" {
+    let g = Game.new(1, 2)
+    let cells = Vec.filled<u8>(world.CHUNK_CELLS, core.block.AIR)
+    assert g.stream.next_mesh(mut g.grid, 0, 4, 0) is .None
+    let n: u64 = 0
+    while g.stream.next_chunk(mut g.grid, 0, 0) is .Some(c) {
+        if n == 0 { assert c.0 == 0 && c.1 == 0 }
+        g.grid.insert(c.0, c.1, cells)
+        n += 1
+    }
+    assert n == 49
+    let meshed: u64 = 0
+    while g.stream.next_mesh(mut g.grid, 0, 4, 0) is .Some(_) { meshed += 1 }
+    assert meshed == 25 * 8
+    let dropped: u64 = 0
+    while g.stream.next_unload(mut g.grid, 6, 0) is .Some(_) { dropped += 1 }
+    assert dropped == 35
+}

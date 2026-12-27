@@ -28,8 +28,6 @@ priv fn at(i: i32) -> u64 { i.to_u64() }
 @inline(always)
 priv fn pos(x: u32, y: u32, z: u32) -> u32 { x | (y << 9) | (z << 18) }
 
-struct Corner { ao: u32, sky: u32, blk: u32 }
-
 /// Occlusion and smooth light at one corner of a face; `f` is the cell in front of it.
 @inline(always)
 priv fn corner(blocks: [u8], light: [u8], f: i32, a: i32, b: i32) -> u32 {

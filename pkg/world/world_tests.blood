@@ -164,3 +164,10 @@ test "removed chunks become void" {
     g.remove(g.slot(1, 1))
     assert g.get(20, 50, 20) == core.block.VOID && !g.is_loaded(1, 1)
 }
+
+test "golden terrain hash, shared with the wasm test" {
+    let golden: u32 = 4292384114
+    let a = Vec.filled<u8>(CHUNK_CELLS, 0)
+    generate(42, 0, 0, mut a)
+    assert fingerprint(a) == golden
+}

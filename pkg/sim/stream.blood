@@ -1,0 +1,73 @@
+/// Decides which chunks to load, mesh and drop around the player.
+namespace sim
+
+pub struct Stream {
+    pub radius: i32
+    /// Chunk offsets sorted by distance, as x, z pairs.
+    order: Vec<i32>
+}
+
+pub fn Stream.new(radius: i32) -> Stream {
+    let cells: Vec<(i32, i32)> = []
+    let r = radius + 1
+    for z in -r..=r { for x in -r..=r { cells.push((x, z)) } }
+    cells.sort_by { a, b => (a.0 * a.0 + a.1 * a.1).cmp(b.0 * b.0 + b.1 * b.1) }
+    let order: Vec<i32> = []
+    for c in cells {
+        order.push(c.0)
+        order.push(c.1)
+    }
+    Stream { radius, order }
+}
+
+/// Torus size that leaves a ring of void around the loaded square.
+pub fn torus_bits(radius: i32) -> u32 { if radius <= 5 { 4 } else { 5 } }
+
+/// Next chunk to load, nearest first. Marks it pending.
+pub fn Stream.next_chunk(s: Stream, mut g: world.Grid, cx: i32, cz: i32) -> Option<(i32, i32)> {
+    for k in 0..s.order.len() / 2 {
+        let x = cx + s.order[k * 2]
+        let z = cz + s.order[k * 2 + 1]
+        let i = g.slot(x, z)
+        if g.state[i] != world.EMPTY { continue }
+        g.state[i] = world.PENDING
+        g.cx[i] = x
+        g.cz[i] = z
+        return .Some((x, z))
+    }
+    .None
+}
+
+/// Next dirty section whose neighbours are all loaded, as (cx, sy, cz). Clears its flag.
+pub fn Stream.next_mesh(s: Stream, mut g: world.Grid, cx: i32, cy: i32, cz: i32) -> Option<(i32, i32, i32)> {
+    for k in 0..s.order.len() / 2 {
+        let dx = s.order[k * 2]
+        let dz = s.order[k * 2 + 1]
+        if dx.abs() > s.radius || dz.abs() > s.radius { continue }
+        let x = cx + dx
+        let z = cz + dz
+        let i = g.slot(x, z)
+        let d = g.dirty[i].to_u32()
+        if d == 0 || !g.around_loaded(x, z) { continue }
+        let best: i32 = -1
+        for sy in 0..world.SECTIONS.to_i32() {
+            if d & (1 << sy.to_u32()) != 0 && (best < 0 || (sy - cy).abs() < (best - cy).abs()) { best = sy }
+        }
+        g.dirty[i] = (d & ~(1u32 << best.to_u32())).to_u16()
+        return .Some((x, best, z))
+    }
+    .None
+}
+
+/// Drop one chunk that is out of range and already saved.
+pub fn Stream.next_unload(s: Stream, mut g: world.Grid, cx: i32, cz: i32) -> Option<(i32, i32)> {
+    for i in 0..g.state.len() {
+        if g.state[i] == world.EMPTY || g.edited[i] != 0 { continue }
+        let x = g.cx[i]
+        let z = g.cz[i]
+        if (x - cx).abs() <= s.radius + 2 && (z - cz).abs() <= s.radius + 2 { continue }
+        g.remove(i)
+        return .Some((x, z))
+    }
+    .None
+}

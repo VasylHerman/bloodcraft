@@ -1,0 +1,2 @@
+/// The game: streaming, tick loop, player, fluids, mobs, items.
+Package { name: "sim", caps: [], deps: [Dep { name: "core" }, Dep { name: "world" }] }

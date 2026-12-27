@@ -1,0 +1,19 @@
+/// Whole game state.
+namespace sim
+
+pub struct Game {
+    pub seed: u32
+    pub grid: world.Grid
+    pub stream: Stream
+    pub x: f64
+    pub y: f64
+    pub z: f64
+}
+
+pub fn Game.new(seed: u32, radius: i32) -> Game {
+    Game { seed, grid: world.Grid.new(torus_bits(radius)), stream: Stream.new(radius), x: 8.5, y: 90.0, z: 8.5 }
+}
+
+pub fn cell_of(v: f64) -> i32 { v.floor().to_i32() }
+pub fn Game.cx(g: Game) -> i32 { cell_of(g.x) >> 4 }
+pub fn Game.cz(g: Game) -> i32 { cell_of(g.z) >> 4 }

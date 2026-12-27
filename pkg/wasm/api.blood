@@ -1,0 +1,95 @@
+/// The JS boundary. Calls with a handle use the main instance; the rest are pure and run in workers.
+namespace wasm
+
+// ── Workers ──────────────────────────────────────────────────────────────────────────────────
+
+@export("bc_generate")
+pub fn bc_generate(seed: u32, cx: i32, cz: i32, mut out: [u8]) { world.generate(seed, cx, cz, mut out) }
+
+@export("bc_decode")
+pub fn bc_decode(data: [u8], mut out: [u8]) -> bool { world.decode(data, mut out) }
+
+/// `counts` receives opaque, cutout and fluid quads. Opaque quads start at the front of `solid`,
+/// cutout quads end at its back.
+@export("bc_mesh")
+pub fn bc_mesh(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32], mut counts: [u32]) {
+    let n = mesh.section(blocks, light, mut solid, mut water)
+    counts[0] = n.opaque
+    counts[1] = n.cutout
+    counts[2] = n.fluid
+}
+
+@export("bc_paint")
+pub fn bc_paint(mut out: [u32]) -> u32 {
+    mesh.art.paint(mut out)
+    mesh.art.TILES
+}
+
+// ── Game ─────────────────────────────────────────────────────────────────────────────────────
+
+@export("bc_init")
+pub fn bc_init(seed: u32, radius: i32) -> u64 { std.hot.box_new<sim.Game>(sim.Game.new(seed, radius)) }
+
+@export("bc_free")
+pub fn bc_free(h: u64) -> bool { std.hot.try_box_drop<sim.Game>(h) }
+
+@export("bc_move")
+pub fn bc_move(h: u64, x: f64, y: f64, z: f64) {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.x = x
+    g.y = y
+    g.z = z
+}
+
+/// Next chunk to generate or load, written as cx, cz. Returns 0 when there is none.
+@export("bc_next_chunk")
+pub fn bc_next_chunk(h: u64, mut at: [i32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let cx = g.cx()
+    let cz = g.cz()
+    let .Some(c) = g.stream.next_chunk(mut g.grid, cx, cz) else { return 0 }
+    at[0] = c.0
+    at[1] = c.1
+    1
+}
+
+/// Install a chunk. Ignored if it is no longer wanted.
+@export("bc_put_chunk")
+pub fn bc_put_chunk(h: u64, cx: i32, cz: i32, cells: [u8]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let s = g.grid.slot(cx, cz)
+    if g.grid.state[s] != world.PENDING || g.grid.cx[s] != cx || g.grid.cz[s] != cz { return 0 }
+    g.grid.insert(cx, cz, cells)
+    1
+}
+
+/// Next section to mesh, written as cx, sy, cz plus its padded volume. 0: none, 1: mesh, 2: empty.
+@export("bc_next_mesh")
+pub fn bc_next_mesh(h: u64, mut at: [i32], mut blocks: [u8], mut light: [u8]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let cx = g.cx()
+    let cz = g.cz()
+    let cy = sim.cell_of(g.y) >> 4
+    let .Some(c) = g.stream.next_mesh(mut g.grid, cx, cy, cz) else { return 0 }
+    at[0] = c.0
+    at[1] = c.1
+    at[2] = c.2
+    if g.grid.pad(c.0, c.1, c.2, mut blocks, mut light) { 1 } else { 2 }
+}
+
+/// Drop one far chunk, written as cx, cz. Returns 0 when there is none.
+@export("bc_next_unload")
+pub fn bc_next_unload(h: u64, mut at: [i32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let cx = g.cx()
+    let cz = g.cz()
+    let .Some(c) = g.stream.next_unload(mut g.grid, cx, cz) else { return 0 }
+    at[0] = c.0
+    at[1] = c.1
+    1
+}
