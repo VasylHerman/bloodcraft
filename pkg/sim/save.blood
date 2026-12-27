@@ -14,22 +14,22 @@ const DROP_WORDS: u64 = 9
 const MAX_DROPS: u64 = 256
 pub const SAVE_WORDS: u64 = 49152
 
-priv fn put_f64(mut out: [u32], at: u64, v: f64) {
+fn put_f64(mut out: [u32], at: u64, v: f64) {
     let b = v.to_bits()
     out[at] = b.to_u32()
     out[at + 1] = (b >> 32).to_u32()
 }
-priv fn get_f64(d: [u32], at: u64) -> f64 { std.f64.from_bits(d[at].to_u64() | (d[at + 1].to_u64() << 32)) }
+fn get_f64(d: [u32], at: u64) -> f64 { std.f64.from_bits(d[at].to_u64() | (d[at + 1].to_u64() << 32)) }
 
-priv fn put_vec(mut out: [u32], at: u64, v: Vec3) {
+fn put_vec(mut out: [u32], at: u64, v: Vec3) {
     put_f64(mut out, at, v.x)
     put_f64(mut out, at + 2, v.y)
     put_f64(mut out, at + 4, v.z)
 }
-priv fn get_vec(d: [u32], at: u64) -> Vec3 { Vec3 { x: get_f64(d, at), y: get_f64(d, at + 2), z: get_f64(d, at + 4) } }
-priv fn sane(p: Vec3) -> bool { p.x.abs() < 30000000.0 && p.z.abs() < 30000000.0 && p.y.abs() < 1000.0 }
+fn get_vec(d: [u32], at: u64) -> Vec3 { Vec3 { x: get_f64(d, at), y: get_f64(d, at + 2), z: get_f64(d, at + 4) } }
+fn sane(p: Vec3) -> bool { p.x.abs() < 30000000.0 && p.z.abs() < 30000000.0 && p.y.abs() < 1000.0 }
 
-priv fn unpack(w: u32) -> core.item.Stack {
+fn unpack(w: u32) -> core.item.Stack {
     let s = core.item.Stack { id: w.to_u8(), n: (w >> 8).to_u8(), dmg: (w >> 16).to_u16() }
     let known = (s.id > 0 && s.id < core.block.COUNT) || (s.id >= 64 && s.id <= core.item.LAST) || core.item.wears(s.id)
     if !known || s.n == 0 || s.n > core.item.max_stack(s.id) { core.item.Stack {} } else { s }
@@ -201,6 +201,7 @@ priv fn Game.load_living(mut g: Game, d: [u32], from: u64, mobs: u64, drops: u64
             m.yaw = yaw
             m.prev_yaw = yaw
             m.health = health
+            m.id = g.number()
             g.mobs.push(m)
         }
         at += MOB_WORDS
@@ -237,4 +238,67 @@ pub fn Game.wake_chunk(mut g: Game, cx: i32, cz: i32) {
             }
         }
     }
+}
+
+/// 1: words as written below.
+const PLAYER_VERSION: u32 = 1
+pub const PLAYER_WORDS: u64 = 73
+
+/// One player of a shared world, on their own. Returns the number of words written.
+pub fn Game.save_player(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out.len() >= PLAYER_WORDS {
+    if i >= g.players.len() || !g.is_here(i) { return 0 }
+    g.focus(i)
+    out[0] = PLAYER_VERSION
+    put_vec(mut out, 1, g.me.body.pos)
+    put_f64(mut out, 7, g.me.health)
+    put_f64(mut out, 9, g.me.saturation)
+    out[11] = g.me.hunger
+    out[12] = g.me.selected.to_u32()
+    out[13] = (if g.me.dead { 1 } else { 0 }) | (if g.me.landing { 2 } else { 0 })
+    out[14] = cell_of(g.me.spawn.x).to_u32()
+    out[15] = cell_of(g.me.spawn.z).to_u32()
+    let c = if g.me.bed is .Some(b) { b } else { Cell { x: 0, y: -1, z: 0 } }
+    out[16] = c.x.to_u32()
+    out[17] = c.y.to_u32()
+    out[18] = c.z.to_u32()
+    for k in 0..STACKS { out[19 + k] = pack(g.me.slots[k]) }
+    out[64] = pack(g.me.held)
+    for k in 0..4u64 { out[65 + k] = pack(g.me.slots[WORN + k]) }
+    put_f64(mut out, 69, g.me.yaw)
+    put_f64(mut out, 71, g.me.fall)
+    PLAYER_WORDS
+}
+
+/// Put a saved player back into the place they just joined. False, changing nothing, if malformed.
+pub fn Game.load_player(mut g: Game, i: u64, d: [u32]) -> bool {
+    if i >= g.players.len() || !g.is_here(i) || d.len() != PLAYER_WORDS || d[0] != PLAYER_VERSION { return false }
+    let pos = get_vec(d, 1)
+    let health = get_f64(d, 7)
+    let saturation = get_f64(d, 9)
+    let fall = get_f64(d, 71)
+    if !sane(pos) || !(health >= 0.0 && health <= 20.0 && saturation >= 0.0 && saturation <= 20.0) || !(fall >= 0.0 && fall < 1000.0) || d[11] > 20 || d[12] > 8 { return false }
+    g.focus(i)
+    g.me = Player.new(Vec3 { x: d[14].to_i32().to_f64() + 0.5, y: 100.0, z: d[15].to_i32().to_f64() + 0.5 })
+    g.me.here = true
+    g.me.body.pos = pos
+    g.me.prev = pos
+    g.me.health = health
+    g.me.saturation = saturation
+    g.me.fall = fall
+    g.me.hunger = d[11]
+    g.me.selected = d[12].to_u64()
+    g.me.dead = d[13] & 1 != 0
+    g.me.landing = d[13] & 2 != 0
+    if d[17].to_i32() >= 0 { g.me.bed = .Some(Cell { x: d[16].to_i32(), y: d[17].to_i32(), z: d[18].to_i32() }) }
+    for k in 0..STACKS { g.me.slots[k] = unpack(d[19 + k]) }
+    g.me.held = unpack(d[64])
+    let yaw = get_f64(d, 69)
+    if yaw.abs() < 1000000.0 { g.me.yaw = yaw }
+    // items left in the grid or the hand go back
+    g.close_screen()
+    for k in 0..4u64 {
+        let s = unpack(d[65 + k])
+        g.me.slots[WORN + k] = if fits(s.id, WORN + k) { s } else { core.item.Stack {} }
+    }
+    true
 }

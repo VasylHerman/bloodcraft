@@ -1,0 +1,59 @@
+// The server in memory with real sockets: joining, seeing each other, delay, bad messages, coming back.
+import assert from 'node:assert/strict'
+import { startServer, join, until, sleep, newKey } from './lib/guest.mjs'
+
+const s = await startServer({ MEMORY: '1' })
+try {
+  const world = await s.create(1)
+  assert.match(world, /^[\w-]{22}$/)
+  assert.match((await join(s, 'A'.repeat(22))).ended, /no world/)
+  const a = await join(s, world, { name: '  Ann\u0000\n Lee ' }), b = await join(s, world, { name: 'Bo' })
+  await until('names', () => a.names[1] === 'Bo'); assert.deepEqual(b.names.slice(0, 2), ['Ann Lee', 'Bo'])
+  await until('sight', () => a.friends().length === 1 && b.friends().length === 1)
+
+  // walking shows at once here and soon there
+  const z = a.eye()[2]; a.buttons = 1 | 16; await sleep(150)
+  assert.ok(a.eye()[2] < z - 0.05, 'own movement is immediate')
+  await sleep(1500); a.buttons = 0; await sleep(500)
+  const p = a.eye(), q = b.friends()[0]
+  assert.ok(Math.hypot(p[0] - q[1], p[2] - q[3]) < 0.2, `seen at ${q}, is at ${p}`)
+
+  // a broken block is broken for everybody, and for those who come later
+  a.pitch = -1.5; a.buttons = 128
+  const [x, y, zz] = a.eye().map(Math.floor), floor = y - 2, before = b.block(x, floor, zz)
+  assert.ok(before > 0); await until('digging', () => b.block(x, floor, zz) === 0, 12000); a.buttons = 0
+  await until('own copy', () => a.block(x, floor, zz) === 0)
+  const c = await join(s, world, { name: 'Cy' })
+  await until('late copy', () => c.block(x, floor, zz) === 0)
+
+  // four at most
+  const d = await join(s, world); assert.equal(d.ended, null); assert.match((await join(s, world)).ended, /full/)
+
+  // nonsense closes one connection and nothing else
+  const raw = (first) => new Promise((ok) => { const k = new WebSocket(s.url.replace('http', 'ws') + '/api/play'); k.onopen = () => first(k); k.onclose = (e) => ok(e.code) })
+  const codes = await Promise.all([raw(k => k.send('{')), raw(k => k.send(new Uint8Array(7))), raw(k => k.send('x'.repeat(5000))), raw(k => k.send(JSON.stringify({ t: 'hello', world, key: 'zz' })))])
+  assert.ok(codes.every(x => x !== 1000 && x !== 1005), codes.join())
+  d.net.act(0xffffffff, 7, 7); d.net.act(0, 0xffffffff, 0xffffffff); d.net.act(4, 1, 1); d.net.input(0xffffffff, 0xffffffff, 0xffffffff, NaN, Infinity, 99)
+  await sleep(200); assert.equal(d.ended, null)
+  for (let i = 0; i < 1200; i++) d.net.act(9, 0, 0)
+  await until('flood closed', () => d.ended); d.leave()
+
+  // the same body and things after coming back, also right away
+  await until('pickup', () => [...Array(36).keys()].some(i => a.slot(i).n > 0), 5000).catch(() => {})
+  const had = Array.from({ length: 36 }, (_, i) => a.slot(i)), at = a.eye(); a.leave()
+  const a2 = await join(s, world, { key: a.key, name: 'Ann' })
+  assert.deepEqual(Array.from({ length: 36 }, (_, i) => a2.slot(i)), had)
+  assert.ok(Math.hypot(...at.map((v, i) => v - a2.eye()[i])) < 0.6)
+  // a second window takes over
+  const a3 = await join(s, world, { key: a.key }); await until('takeover', () => a2.ended); assert.equal(a3.ended, null)
+
+  const st = await s.status()
+  assert.ok(st.ok && st.worlds === 1 && st.players === 3, JSON.stringify(st)); assert.ok(st.tickMs.p99 < 5, JSON.stringify(st))
+  for (const g of [a2, a3, b, c]) g.leave()
+  await until('empty world closes', async () => (await s.status()).worlds === 0)
+  // and opens again as it was
+  const e = await join(s, world, { key: b.key }); await until('kept block', () => e.block(x, floor, zz) === 0); e.leave()
+  assert.ok(!s.out.join('').includes('stopped'), s.out.join(''))
+  console.log('server: ok')
+} catch (err) { console.error(s.out.join('')); throw err } finally { await s.stop() }
+process.exit(0)

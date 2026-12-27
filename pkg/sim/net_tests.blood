@@ -1,0 +1,190 @@
+namespace sim
+
+/// The flat arena for several players, and a guest's copy of it.
+fn server(players: u64) -> Game {
+    let g = Game.shared(1, 2)
+    floor(mut g)
+    for i in 0..players {
+        let _ = g.join()
+        g.me.body.pos = Vec3 { x: 24.5 - i.to_f64() * 6.0, y: 11.0, z: 24.5 }
+        g.me.landing = false
+    }
+    g.time = 6000
+    g
+}
+
+fn visitor() -> Game {
+    let g = Game.new(1, 2)
+    g.visit()
+    floor(mut g)
+    g
+}
+
+fn floor(mut g: Game) {
+    let c = Vec.filled<u8>(world.CHUNK_CELLS, core.block.AIR)
+    for z in 0..16i32 { for x in 0..16i32 { for y in 0..=10i32 { c[world.cell(x, y, z)] = core.block.STONE } } }
+    for z in -1..=3i32 { for x in -1..=3i32 { g.grid.insert(x, z, c) } }
+}
+
+@derive(Copy)
+struct Sent { buttons: u32, yaw: f64 }
+
+/// Buttons of tick `t` of a random walk, fixed by the seed.
+fn wander(seed: u32, t: u32) -> Sent {
+    let h = core.hash3(seed, (t / 12).to_i32(), 0, 0)
+    let keys = [FORWARD, FORWARD | SPRINT, FORWARD | JUMP | SPRINT, BACK, LEFT | JUMP, RIGHT | SNEAK, 0, FORWARD | LEFT]
+    Sent { buttons: keys[(h & 7).to_u64()], yaw: ((h >> 8) & 1023).to_f64() / 100.0 }
+}
+
+test "own movement is guessed right in spite of delay" (seed: u64) {
+    let s = server(1)
+    let v = visitor()
+    let salt = seed.to_u32()
+    for x in 20..30i32 { put_block(mut s, x, 11, 20, core.block.STONE) }
+    for x in 20..30i32 { let _ = v.grid.set(x, 11, 20, core.block.STONE) }
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    let boxes: Vec<Vec<u32>> = []
+    let lag: u64 = 4
+    for t in 0..300u32 {
+        let u = wander(salt, t)
+        v.me.buttons = u.buttons
+        v.me.yaw = u.yaw
+        let before = v.me.body.pos
+        v.tick()
+        // the server sees input `lag` ticks late, and its answer takes as long to come back
+        s.start()
+        if t.to_u64() >= lag {
+            let o = wander(salt, t - lag.to_u32())
+            s.play(0, t - lag.to_u32() + 1, o.buttons, 0, o.yaw, 0.0, 0)
+        }
+        s.finish()
+        s.mobs.clear()
+        let n = s.snapshot(0, mut out)
+        let copy: Vec<u32> = []
+        for i in 0..n { copy.push(out[i]) }
+        boxes.push(move copy)
+        if t.to_u64() >= lag {
+            let guess = v.me.body.pos
+            assert v.apply(boxes[t.to_u64() - lag])
+            // the first answers still place the guest
+            if t.to_u64() > lag * 2 + 1 { assert away(guess, v.me.body.pos) < 0.000001 }
+        }
+        let _ = before
+    }
+    assert v.far.pending.len() <= 9 && away(v.far.slip, Vec3 {}) < 0.001
+}
+
+test "guests see blocks, items, health and each other" {
+    let s = server(2)
+    let v = visitor()
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    s.focus(0)
+    s.me.slots[3] = core.item.Stack { id: core.item.COAL, n: 7 }
+    s.me.health = 11.0
+    s.me.hunger = 10
+    s.drop_at(Vec3 { x: 27.5, y: 11.5, z: 27.5 }, Vec3 {}, core.item.Stack { id: core.block.SAND, n: 2 }, 40)
+    s.mobs.push(Mob.new(PIG, Vec3 { x: 20.5, y: 11.0, z: 28.5 }))
+    s.mobs[0].id = s.number()
+    let hud: [u32; 104] = [0; 104]
+    for t in 0..12u32 {
+        s.start()
+        if t == 5 { put_block(mut s, 30, 11, 30, core.block.TORCH) }
+        s.play(0, 0, 0, 0, 0.0, 0.0, 0)
+        s.play(1, 0, 0, 0, 0.0, 0.0, 0)
+        s.finish()
+        let n = s.snapshot(0, mut out)
+        assert v.apply(out[0..n])
+        v.tick()
+    }
+    v.hud(mut hud)
+    assert hud[0] == 11 && hud[16 + 3] == core.item.COAL.to_u32() | (7 << 8)
+    assert v.grid.get(30, 11, 30) == core.block.TORCH && v.grid.light_at(30, 11, 29) & 15 == 13
+    assert v.drops.len() == 1 && v.drops[0].s.id == core.block.SAND && away(v.drops[0].body.pos, s.drops[0].body.pos) < 0.1
+    let pigs: u64 = 0
+    for m in v.mobs { if m.kind == PIG { pigs += 1 } }
+    let where_: [f64; 8] = [0.0; 8]
+    assert pigs == 1 && v.friends(1.0, mut where_) == 1 && where_[0] == 1.0 && near(where_[1], 18.5, 0.01)
+    // gone again
+    s.leave(1)
+    s.mobs.clear()
+    s.drops.clear()
+    s.start()
+    s.finish()
+    s.mobs.clear()
+    let n = s.snapshot(0, mut out)
+    assert v.apply(out[0..n]) && v.mobs.len() == 0 && v.drops.len() == 0
+}
+
+test "quiet ticks cost little" {
+    let s = server(1)
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    let _ = s.snapshot(0, mut out)
+    s.start()
+    s.play(0, 1, 0, 0, 0.0, 0.0, 0)
+    s.mobs.clear()
+    assert s.snapshot(0, mut out) <= HEAD + 6
+}
+
+test "changes to a chunk on its way are kept for it" {
+    let s = server(1)
+    let v = visitor()
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    v.grid.remove(v.grid.slot(2, 2))
+    assert v.grid.claim(2, 2) && !v.is_changed(2, 2)
+    s.start()
+    put_block(mut s, 33, 11, 33, core.block.PLANKS)
+    put_block(mut s, 33, 11, 33, core.block.COBBLE)
+    let n = s.snapshot(0, mut out)
+    assert v.apply(out[0..n]) && v.is_changed(2, 2) && v.far.late.len() == 2
+    let c = Vec.filled<u8>(world.CHUNK_CELLS, core.block.AIR)
+    v.grid.insert(2, 2, c)
+    v.catch_up(2, 2)
+    assert v.grid.get(33, 11, 33) == core.block.COBBLE && v.far.late.len() == 0
+}
+
+test "mangled states and players are refused or harmless" (seed: u64) {
+    let s = server(2)
+    s.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 20.5, y: 11.0, z: 28.5 }))
+    s.start()
+    put_block(mut s, 33, 11, 33, core.block.PLANKS)
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    let n = s.snapshot(0, mut out)
+    let p = Vec.filled<u32>(PLAYER_WORDS, 0)
+    let _ = s.save_player(1, mut p)
+    let r = core.Rng { s: seed.to_u32() + 3 }
+    let taken: u32 = 0
+    let v = visitor()
+    for _ in 0..300u32 {
+        let copy: Vec<u32> = []
+        for i in 0..n { copy.push(out[i]) }
+        for _ in 0..(r.below(3) + 1) { copy[r.below(n.to_u32()).to_u64()] = if r.below(2) == 0 { r.next() } else { r.below(70) } }
+        let len = if r.below(4) == 0 { r.below(n.to_u32()).to_u64() } else { n }
+        if v.apply(copy[0..len]) { taken += 1 }
+        for _ in 0..3u32 { v.tick() }
+        let q = p.clone()
+        q[r.below(73).to_u64()] = r.next()
+        let _ = s.load_player(1, q)
+        s.play(1, r.next(), r.next(), r.next(), std.f64.from_bits(r.next().to_u64() << 32), 0.5, r.next())
+        s.click(r.below(100).to_u64(), r.next())
+        s.finish()
+    }
+    assert taken > 0
+}
+
+test "a player comes back as they left" {
+    let s = server(2)
+    s.focus(1)
+    s.me.slots[4] = core.item.Stack { id: core.item.TOOL, n: 1, dmg: 9 }
+    s.me.held = core.item.Stack { id: core.item.COAL, n: 5 }
+    s.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
+    s.me.health = 7.5
+    s.me.bed = .Some(Cell { x: 4, y: 11, z: 5 })
+    let at = s.me.body.pos
+    let w = Vec.filled<u32>(PLAYER_WORDS, 0)
+    assert s.save_player(1, mut w) == PLAYER_WORDS
+    s.leave(1)
+    let .Some(i) = s.join() else { assert false; return }
+    assert s.me.health == 20.0 && s.load_player(i, w)
+    assert s.me.body.pos == at && s.me.health == 7.5 && s.me.slots[4].dmg == 9 && s.me.slots[0].n == 5 && s.me.held.n == 0
+    assert s.me.slots[WORN].id == core.item.ARMOR && s.me.bed is .Some(_) && !s.load_player(3, w)
+}

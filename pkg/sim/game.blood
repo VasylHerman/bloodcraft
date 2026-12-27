@@ -37,7 +37,7 @@ pub const NOTE_NO_BED: u32 = 3
 pub const DAY: u64 = 24000
 
 @derive(Copy)
-pub struct Drop { pub body: Body, pub prev: Vec3, pub s: core.item.Stack, pub age: u32 = 0, pub delay: u32 = 10 }
+pub struct Drop { pub id: u32 = 0, pub body: Body, pub prev: Vec3, pub s: core.item.Stack, pub age: u32 = 0, pub delay: u32 = 10 }
 
 /// A sound, `kind | arg << 8`, or a message to one player.
 @derive(Copy)
@@ -66,6 +66,12 @@ pub struct Game {
     pub drops: Vec<Drop>
     pub mobs: Vec<Mob>
     pub paths: Pathfinder
+    serial: u32 = 0
+    /// What each player was last sent.
+    links: Vec<Link>
+    /// Set in a browser that joined a shared world.
+    pub guest: bool = false
+    far: Guest = Guest {}
 }
 
 const HALF: f64 = 0.3
@@ -119,6 +125,7 @@ priv fn build(seed: u32, radius: i32, move grid: world.Grid) -> Game {
         drops: Vec.with_capacity<Drop>(256),
         mobs: Vec.with_capacity<Mob>(128),
         paths: Pathfinder.new(),
+        links: [],
     }
 }
 
@@ -136,11 +143,11 @@ pub fn darkness(time: u64) -> f64 {
 }
 
 priv fn hearing(kind: u32) -> f64 { if kind == SND_ZOMBIE || kind == SND_BANG { 24.0 } else { 16.0 } }
-priv fn away(a: Vec3, b: Vec3) -> f64 { ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)).sqrt() }
+fn away(a: Vec3, b: Vec3) -> f64 { ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)).sqrt() }
 
 /// Make a sound, if anybody is close enough to hear it.
 pub fn Game.sound(mut g: Game, kind: u32, arg: u32, from: Vec3) {
-    if g.events.len() >= 256 { return }
+    if g.events.len() >= 256 || g.guest { return }
     for i in 0..g.players.len() {
         if !g.is_here(i) || away(from, g.body_of(i).pos) > hearing(kind) { continue }
         g.events.push(Heard { word: kind | (arg << 8), from })
@@ -181,6 +188,10 @@ pub fn material(b: u8) -> u32 {
 
 /// One 50 ms step for a lone player. Does nothing until the chunk under them is loaded.
 pub fn Game.tick(mut g: Game) {
+    if g.guest {
+        g.guest_tick()
+        return
+    }
     if !g.ready() { return }
     g.begin()
     g.step()
@@ -283,7 +294,14 @@ pub fn Game.tick_drops(mut g: Game) {
 
 pub fn Game.drop_at(mut g: Game, at: Vec3, vel: Vec3, s: core.item.Stack, delay: u32) {
     if s.n == 0 || g.drops.len() >= 256 { return }
-    g.drops.push(Drop { body: Body { pos: at, vel, half: 0.125, height: 0.25 }, prev: at, s, delay })
+    let id = g.number()
+    g.drops.push(Drop { id, body: Body { pos: at, vel, half: 0.125, height: 0.25 }, prev: at, s, delay })
+}
+
+/// A name for a mob or a drop that no other one near it has.
+pub fn Game.number(mut g: Game) -> u32 {
+    g.serial = g.serial % 60000 + 1
+    g.serial
 }
 
 /// Drop from the middle of a block with a small hop.

@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 103
+pub const TILES: u32 = 110
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -162,6 +162,8 @@ pub const CRACK_TILES: u32 = 68
 /// wool, sheep face, sheep leg, raw mutton, cooked mutton,
 /// then twelve armour pieces.
 pub const CHEST_TILES: u32 = 72
+/// Another player: face, head, trousers, then a shirt for each of four.
+pub const FRIEND_TILES: u32 = 103
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
@@ -195,6 +197,21 @@ priv fn armor_tile(k: u32, x: i32, y: i32) -> u32 {
     if !armor_at(p, x, y) { return 0 }
     let edge = !armor_at(p, x - 1, y) || !armor_at(p, x + 1, y) || !armor_at(p, x, y - 1)
     hex(metal((k / 4 + 2).to_u64()), if edge { 165 } else { 215 + rnd(46 + k, x, y) / 8 })
+}
+
+priv fn friend_tile(k: u32, x: i32, y: i32) -> u32 {
+    let s = 225 + rnd(47 + k, x / 2, y / 2) / 9
+    if k < 2 {
+        if y > 11 || (y > 9 && (k == 1 || x < 2 || x > 13)) { return hex(0x5a3a22, s) }
+        // a headband, so nobody takes them for a zombie
+        if y > 9 { return hex(0xe8e4da, s) }
+        if k == 0 && y > 5 && y < 9 && (x / 3 == 1 || x / 3 == 3) { return hex(if y == 8 { 0xf4f4f0 } else { 0x2a3a5a }, 256) }
+        if k == 0 && y == 3 && x > 4 && x < 11 { return hex(0x9a5a48, s) }
+        return hex(0xd9a47c, s)
+    }
+    if k == 2 { return hex(if y > 13 { 0x3a2a1c } else { 0x4c4c58 }, s) }
+    let c: [u32; 4] = [0xc4552d, 0x3f8f4f, 0x7a4fb0, 0xd0a030]
+    hex(c[(k - 3).to_u64()], if y < 2 || x == 7 { 185 } else { s })
 }
 
 priv fn sheep_tile(k: u32, x: i32, y: i32) -> u32 {
@@ -263,6 +280,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
     if t < TOOL_TILES { return item_tile((t - ITEM_TILES + 64).to_u8(), x, y) }
     if t < SKIN_TILES { return tool_tile((t - TOOL_TILES).to_u8() + core.item.TOOL, x, y) }
     if t < CRACK_TILES { return skin_tile(t - SKIN_TILES, x, y) }
+    if t >= FRIEND_TILES { return friend_tile(t - FRIEND_TILES, x, y) }
     if t >= CHEST_TILES { return chest_tile(t - CHEST_TILES, x, y) }
     let grow = (t - CRACK_TILES + 1).to_i32()
     let d = std.num.min((x + rnd(3, 0, y) % 3 - 8).abs(), (y + rnd(4, x, 0) % 3 - 8).abs())
@@ -270,7 +288,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 26368 {
+pub fn paint(mut out: [u32]) requires out.len() >= 28160 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

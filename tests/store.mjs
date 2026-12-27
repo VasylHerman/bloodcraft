@@ -1,0 +1,38 @@
+// The same worlds in a throwaway Postgres: a restart, and the database going away and coming back.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { startServer, join, until, sleep } from './lib/guest.mjs'
+
+const docker = (...a) => execFileSync('docker', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+try { docker('info') } catch { console.log('store: SKIPPED, docker is not running'); process.exit(0) }
+const name = `bloodcraft-test-${process.pid}`, port = 45000 + process.pid % 10000
+docker('run', '-d', '--rm', '--name', name, '--tmpfs', '/var/lib/postgresql', '-e', 'POSTGRES_PASSWORD=test', '-p', `127.0.0.1:${port}:5432`, 'postgres:18-alpine')
+const env = { DATABASE_URL: `postgres://postgres:test@127.0.0.1:${port}/postgres` }
+let s
+try {
+  s = await startServer(env)
+  const world = await s.create(7), a = await join(s, world, { name: 'Ann' })
+  a.pitch = -1.5; a.buttons = 128
+  const [x, y, z] = a.eye().map(Math.floor), floor = y - 2
+  await until('digging', () => a.block(x, floor, z) === 0, 12000); a.buttons = 0; await sleep(1500)
+  const had = a.slot(0), hp = a.hud()[0]
+  await s.stop(); await until('drop noticed', () => a.downs); a.leave()
+
+  s = await startServer(env)
+  const b = await join(s, world, { key: a.key })
+  assert.equal(b.block(x, floor, z), 0); assert.deepEqual(b.slot(0), had); assert.equal(b.hud()[0], hp)
+
+  // no database: play goes on, saving waits
+  docker('pause', name); b.buttons = 1 | 16
+  await until('saving fails or hangs', async () => (await s.status()).oldestSave >= 2)
+  const at = b.eye(); await sleep(1000); assert.ok(Math.hypot(...at.map((v, i) => v - b.eye()[i])) > 0.1, 'still moving')
+  docker('unpause', name); b.buttons = 0
+  await until('saving again', async () => { const t = await s.status(); return t.saving && t.oldestSave <= 1 }, 15000)
+  // connections cut
+  docker('exec', name, 'psql', '-U', 'postgres', '-qc', 'select pg_terminate_backend(pid) from pg_stat_activity where pid <> pg_backend_pid() and usename is not null')
+  await sleep(1200); await until('recovers', async () => (await s.status()).ok, 15000); assert.equal(b.ended, null)
+  b.leave(); await until('closed', async () => (await s.status()).worlds === 0)
+  assert.equal(docker('exec', name, 'psql', '-U', 'postgres', '-Atc', 'select count(*) from players'), '1')
+  console.log('store: ok')
+} catch (err) { console.error(s?.out.join('')); throw err } finally { await s?.stop(); docker('rm', '-f', name) }
+process.exit(0)

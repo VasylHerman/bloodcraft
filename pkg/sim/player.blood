@@ -17,7 +17,7 @@ pub fn Game.tick_player(mut g: Game) {
     g.use_item()
 }
 
-priv fn Game.walk(mut g: Game) {
+pub fn Game.walk(mut g: Game) {
     let was = g.me.body.on_ground
     let wet = g.me.body.in_water
     let sneak = g.down(SNEAK)
@@ -97,6 +97,7 @@ priv fn hold_edge(g: world.Grid, p: Vec3, want: Vec3) -> Vec3 {
 }
 
 pub fn Game.tire(mut g: Game, cost: f64) {
+    if g.guest { return }
     g.me.exhaustion += cost
     while g.me.exhaustion >= 4.0 {
         g.me.exhaustion -= 4.0
@@ -180,7 +181,7 @@ pub fn Game.take_hit(mut g: Game, amount: f64, from: Option<Vec3>) {
 
 /// Damage the player, with knockback away from `from`.
 pub fn Game.hurt(mut g: Game, amount: f64, from: Option<Vec3>) {
-    if g.me.immune > 0 || g.me.dead || amount <= 0.0 { return }
+    if g.me.immune > 0 || g.me.dead || amount <= 0.0 || g.guest { return }
     g.me.immune = 10
     g.me.sleep = 0
     g.me.health = std.f64.max(g.me.health - amount, 0.0)

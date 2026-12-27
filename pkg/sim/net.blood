@@ -1,0 +1,456 @@
+/// Shared worlds: what the server tells each player, and the guest copy a browser keeps of it.
+///
+/// A state is a list of words: input number, flags, own body, fall, jump wait, immunity, digging, time,
+/// then changed HUD words, mobs and drops when they changed, sounds and block changes.
+namespace sim
+
+pub const STATE_WORDS: u64 = 32768
+const HEAD: u64 = 25
+const MAX_EDITS: u64 = 8000
+const FRIEND_ID: u32 = 65000
+/// Mobs further than this are not sent.
+const SIGHT: f64 = 72.0
+const FAR_SIGHT: f64 = 110.0
+const MAX_PENDING: u64 = 64
+const FILTER_WORDS: u64 = 2048
+
+/// What a player was last sent, to send only changes.
+@derive(Copy)
+struct Link { hud: [u32; 104] = [0; 104], mobs: u32 = 0, drops: u32 = 0 }
+
+@derive(Copy)
+struct Input { seq: u32, buttons: u32, yaw: f64 }
+
+pub struct Guest {
+    seq: u32 = 0
+    /// Inputs the server has not confirmed.
+    pending: Vec<Input> = []
+    hud: [u32; 104] = [0; 104]
+    sounds: Vec<u32> = []
+    /// Changes to chunks still on their way.
+    late: Vec<world.Edit> = []
+    /// One bit per hashed chunk that differs from fresh terrain, so false alarms are possible.
+    known: Vec<u32> = []
+    /// How far the drawn eye lags behind a correction.
+    slip: Vec3 = Vec3 {}
+}
+
+/// HUD words a guest works out alone.
+fn is_local(i: u64) -> bool { i == 3 || (i >= 9 && i <= 13) || (i >= 92 && i <= 95) || i == 98 || i == 99 }
+
+/// Begin a tick of a shared world: what was sounded and changed before has been sent.
+pub fn Game.start(mut g: Game) {
+    g.forget_log()
+    g.begin()
+}
+
+priv fn Game.forget_log(mut g: Game) {
+    g.events.clear()
+    let n = g.grid.log.len()
+    if n <= MAX_EDITS {
+        g.grid.log.clear()
+        return
+    }
+    for i in MAX_EDITS..n { g.grid.log[i - MAX_EDITS] = g.grid.log[i] }
+    g.grid.log.truncate(n - MAX_EDITS)
+}
+
+/// One numbered input from player `i`. Counts as used even while their ground is still loading.
+pub fn Game.play(mut g: Game, i: u64, seq: u32, buttons: u32, pressed: u32, yaw: f64, pitch: f64, selected: u32) {
+    if i >= g.players.len() || !g.is_here(i) { return }
+    g.focus(i)
+    g.me.seq = seq
+    g.me.buttons = buttons
+    g.me.pressed = pressed
+    if yaw.abs() < 1000000.0 { g.me.yaw = yaw }
+    if pitch.abs() < 10.0 { g.me.pitch = std.f64.clamp(pitch, -1.57, 1.57) }
+    if selected < 9 { g.me.selected = selected.to_u64() }
+    if g.ready() { g.step() }
+}
+
+// ── Server to browser ────────────────────────────────────────────────────────────────────────
+
+priv fn put_xz(at: Vec3, ox: f64, oz: f64) -> u32 {
+    let x = ((at.x - ox) * 256.0).round().to_i32().to_u32() & 0xffff
+    let z = ((at.z - oz) * 256.0).round().to_i32().to_u32() & 0xffff
+    x | (z << 16)
+}
+priv fn put_y(y: f64) -> u32 { (std.f64.clamp(y, 0.0, 511.0) * 128.0).round().to_u32() }
+priv fn signed(w: u32) -> f64 { (if w >= 0x8000 { w.to_i32() - 0x10000 } else { w.to_i32() }).to_f64() }
+
+priv fn turn8(yaw: f64) -> u32 {
+    let t = yaw / (std.f64.PI * 2.0)
+    ((t - t.floor()) * 256.0).to_u32() & 255
+}
+
+/// Mix words so equal lists give equal sums.
+priv fn sum_of(d: [u32]) -> u32 {
+    let h: u32 = 1
+    for w in d { h = core.mix(h ^ w) }
+    h
+}
+
+/// Everything player `i` needs after a tick. Returns the number of words.
+pub fn Game.snapshot(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out.len() >= STATE_WORDS {
+    if i >= g.players.len() || !g.is_here(i) { return 0 }
+    g.focus(i)
+    let b = g.me.body
+    out[0] = g.me.seq
+    out[1] = (if b.on_ground { 1 } else { 0 }) | (if b.blocked { 2 } else { 0 }) | (if b.in_water { 4 } else { 0 }) | (if g.me.sprinting { 8 } else { 0 }) | (if g.me.landing { 16 } else { 0 }) | (if g.me.dig is .Some(_) { 32 } else { 0 })
+    put_vec(mut out, 2, b.pos)
+    put_vec(mut out, 8, b.vel)
+    put_f64(mut out, 14, g.me.fall)
+    out[16] = g.me.jump_wait
+    out[17] = g.me.immune
+    out[18] = g.me.dig_progress.to_f32().to_bits()
+    let h = if g.me.dig is .Some(h) { h } else { Hit { x: 0, y: 0, z: 0, face: 0, dist: 0.0 } }
+    out[19] = h.x.to_u32()
+    out[20] = h.y.to_u32()
+    out[21] = h.z.to_u32()
+    out[22] = h.face
+    out[23] = g.time.to_u32()
+    let at = HEAD
+
+    let hud: [u32; 104] = [0; 104]
+    g.hud(mut hud)
+    let changed: u32 = 0
+    for k in 0..HUD_WORDS {
+        if is_local(k) || hud[k] == g.links[i].hud[k] { continue }
+        out[at] = k.to_u32()
+        out[at + 1] = hud[k]
+        at += 2
+        changed += 1
+    }
+    g.links[i].hud = hud
+
+    let ox = (cell_of(b.pos.x) & ~15).to_f64()
+    let oz = (cell_of(b.pos.z) & ~15).to_f64()
+    let from = at
+    at += 1
+    for m in g.mobs {
+        if flat(m.body.pos, b.pos) > SIGHT { continue }
+        out[at] = m.id | (turn8(m.yaw) << 16) | (m.kind.to_u32() << 24) | (if m.hurt > 0 { 1 << 27 } else { 0 }) | (if m.dying > 0 { 1 << 28 } else { 0 })
+        out[at + 1] = put_xz(m.body.pos, ox, oz)
+        out[at + 2] = put_y(m.body.pos.y)
+        at += 3
+    }
+    for k in 0..g.players.len() {
+        let p = g.players[k]
+        if k == i || !p.here || p.dead || p.landing || flat(p.body.pos, b.pos) > FAR_SIGHT { continue }
+        out[at] = (FRIEND_ID + k.to_u32()) | (turn8(p.yaw) << 16) | (FRIEND.to_u32() << 24) | (if p.immune > 0 { 1 << 27 } else { 0 })
+        out[at + 1] = put_xz(p.body.pos, ox, oz)
+        out[at + 2] = put_y(p.body.pos.y)
+        at += 3
+    }
+    out[from] = ((at - from) / 3).to_u32()
+    let sum = sum_of(out[from..at])
+    let sent: u32 = 0
+    if sum == g.links[i].mobs { at = from } else { sent |= 256 }
+    g.links[i].mobs = sum
+
+    from = at
+    at += 1
+    for d in g.drops {
+        if flat(d.body.pos, b.pos) > SIGHT { continue }
+        out[at] = d.id | (d.s.id.to_u32() << 16)
+        out[at + 1] = put_xz(d.body.pos, ox, oz)
+        out[at + 2] = put_y(d.body.pos.y)
+        at += 3
+    }
+    out[from] = ((at - from) / 3).to_u32()
+    sum = sum_of(out[from..at])
+    if sum == g.links[i].drops { at = from } else { sent |= 512 }
+    g.links[i].drops = sum
+    out[24] = changed | sent
+
+    let n = g.hear(i, mut out[at + 1..at + 65])
+    out[at] = n.to_u32()
+    at += n + 1
+    let edits = std.num.min(g.grid.log.len(), MAX_EDITS)
+    out[at] = edits.to_u32()
+    at += 1
+    for k in 0..edits {
+        let e = g.grid.log[k]
+        out[at] = e.x.to_u32()
+        out[at + 1] = e.z.to_u32()
+        out[at + 2] = (e.y.to_u32() << 8) | e.b.to_u32()
+        at += 3
+    }
+    at
+}
+
+// ── Browser ──────────────────────────────────────────────────────────────────────────────────
+
+/// Turn into a copy of a shared world, or start over after a lost connection.
+pub fn Game.visit(mut g: Game) {
+    g.guest = true
+    g.far = Guest { known: Vec.filled<u32>(FILTER_WORDS, 0) }
+    g.mobs.clear()
+    g.drops.clear()
+    // changes were missed, so load everything again
+    for s in 0..g.grid.state.len() { g.grid.remove(s) }
+}
+
+priv fn spot(cx: i32, cz: i32) -> (u64, u32) {
+    let h = core.hash3(7, cx, 0, cz) & 65535
+    ((h >> 5).to_u64(), 1 << (h & 31))
+}
+
+/// Remember that a chunk differs from fresh terrain.
+pub fn Game.note(mut g: Game, cx: i32, cz: i32) {
+    if !g.guest { return }
+    let (w, bit) = spot(cx, cz)
+    g.far.known[w] |= bit
+}
+
+/// Whether the server must be asked for a chunk.
+pub fn Game.is_changed(g: Game, cx: i32, cz: i32) -> bool {
+    if !g.guest { return false }
+    let (w, bit) = spot(cx, cz)
+    g.far.known[w] & bit != 0
+}
+
+/// Make the changes that arrived before their chunk did.
+pub fn Game.catch_up(mut g: Game, cx: i32, cz: i32) {
+    let keep: u64 = 0
+    for i in 0..g.far.late.len() {
+        let e = g.far.late[i]
+        if e.x >> 4 == cx && e.z >> 4 == cz {
+            let _ = g.grid.set(e.x, e.y, e.z, e.b)
+        } else {
+            g.far.late[keep] = e
+            keep += 1
+        }
+    }
+    g.far.late.truncate(keep)
+}
+
+/// Move the player alone, as the server will.
+priv fn Game.predict(mut g: Game, u: Input) {
+    if g.me.dead || g.me.landing || !g.grid.is_loaded(g.cx(), g.cz()) { return }
+    g.me.yaw = u.yaw
+    g.me.buttons = if g.me.sleep > 0 { 0 } else { u.buttons }
+    if g.me.jump_wait > 0 { g.me.jump_wait -= 1 }
+    g.walk()
+}
+
+/// A guest's tick: remember the input, move at once, let everything else glide to where the server put it.
+pub fn Game.guest_tick(mut g: Game) {
+    g.time += 1
+    g.far.seq += 1
+    let u = Input { seq: g.far.seq, buttons: g.me.buttons, yaw: g.me.yaw }
+    if g.far.pending.len() < MAX_PENDING { g.far.pending.push(u) }
+    let s = g.far.slip
+    g.far.slip = Vec3 { x: s.x * 0.6, y: s.y * 0.6, z: s.z * 0.6 }
+    g.me.prev = g.me.body.pos
+    if g.me.immune > 0 { g.me.immune -= 1 }
+    // out of touch: stand still
+    if g.far.pending.len() < MAX_PENDING { g.predict(u) }
+    g.me.pressed = 0
+    for i in 0..g.mobs.len() {
+        let m = g.mobs[i]
+        m.prev = m.body.pos
+        m.prev_yaw = m.yaw
+        m.body.pos = glide(m.body.pos, m.goal)
+        let turn = m.goal_yaw - m.yaw
+        while turn > std.f64.PI { turn -= std.f64.PI * 2.0 }
+        while turn < -std.f64.PI { turn += std.f64.PI * 2.0 }
+        m.yaw += turn * 0.5
+        let moved = flat(m.prev, m.body.pos)
+        m.pace = m.pace * 0.6 + std.f64.min(moved * 4.0, 1.0) * 0.4
+        m.phase += moved * 3.2
+        g.mobs[i] = m
+    }
+    for i in 0..g.drops.len() {
+        let d = g.drops[i]
+        d.prev = d.body.pos
+        d.age += 1
+        // `vel` holds where the server put it
+        d.body.pos = glide(d.body.pos, d.body.vel)
+        g.drops[i] = d
+    }
+}
+
+priv fn glide(a: Vec3, b: Vec3) -> Vec3 {
+    if away(a, b) > 8.0 { return b }
+    Vec3 { x: a.x + (b.x - a.x) * 0.5, y: a.y + (b.y - a.y) * 0.5, z: a.z + (b.z - a.z) * 0.5 }
+}
+
+/// Whether a state is as long as it says and holds nothing a guest cannot use.
+priv fn well_formed(d: [u32]) -> bool {
+    let n = d.len()
+    if n < HEAD || !sane(get_vec(d, 2)) || !sane(get_vec(d, 8)) || !(get_f64(d, 14).abs() < 1000.0) || d[24] & 255 > 104 { return false }
+    if d[22] > 5 || d[20] >= world.H.to_u32() || d[16] > 100 || d[17] > 100 { return false }
+    let at = HEAD
+    for _ in 0..(d[24] & 255) {
+        if at + 2 > n || d[at].to_u64() >= HUD_WORDS { return false }
+        at += 2
+    }
+    for bit in [256u32, 512] {
+        if d[24] & bit == 0 { continue }
+        if at >= n || d[at] > 4096 { return false }
+        at += 1 + d[at].to_u64() * 3
+    }
+    if at >= n || d[at] > 256 { return false }
+    at += 1 + d[at].to_u64()
+    if at >= n || d[at].to_u64() > MAX_EDITS { return false }
+    at + 1 + d[at].to_u64() * 3 == n
+}
+
+/// Take in a state from the server: false, changing nothing, if it is malformed.
+pub fn Game.apply(mut g: Game, d: [u32]) -> bool {
+    if !g.guest || !well_formed(d) { return false }
+    let at = HEAD
+    for _ in 0..(d[24] & 255) {
+        g.far.hud[d[at].to_u64()] = d[at + 1]
+        at += 2
+    }
+    g.me.hunger = g.far.hud[1]
+    g.me.screen = g.far.hud[4]
+    g.me.dead = g.far.hud[5] != 0
+    g.me.sleep = g.far.hud[96]
+    g.time = d[23].to_u64()
+
+    let was = g.me.body.pos
+    let flags = d[1]
+    g.me.body.pos = get_vec(d, 2)
+    g.me.body.vel = get_vec(d, 8)
+    g.me.body.on_ground = flags & 1 != 0
+    g.me.body.blocked = flags & 2 != 0
+    g.me.body.in_water = flags & 4 != 0
+    g.me.sprinting = flags & 8 != 0
+    g.me.landing = flags & 16 != 0
+    g.me.fall = get_f64(d, 14)
+    g.me.jump_wait = d[16]
+    g.me.immune = d[17]
+    g.me.dig_progress = std.f64.clamp(std.f32.from_bits(d[18]).to_f64(), 0.0, 1.0)
+    g.me.dig = if flags & 32 != 0 { .Some(Hit { x: d[19].to_i32(), y: d[20].to_i32(), z: d[21].to_i32(), face: d[22], dist: 0.0 }) } else { .None }
+    let ox = (cell_of(g.me.body.pos.x) & ~15).to_f64()
+    let oz = (cell_of(g.me.body.pos.z) & ~15).to_f64()
+
+    if d[24] & 256 != 0 {
+        let n = d[at].to_u64()
+        g.take_mobs(d[at + 1..at + 1 + n * 3], ox, oz)
+        at += 1 + n * 3
+    }
+    if d[24] & 512 != 0 {
+        let n = d[at].to_u64()
+        g.take_drops(d[at + 1..at + 1 + n * 3], ox, oz)
+        at += 1 + n * 3
+    }
+    let n = d[at].to_u64()
+    for k in 0..n { if g.far.sounds.len() < 256 { g.far.sounds.push(d[at + 1 + k]) } }
+    at += 1 + n
+    n = d[at].to_u64()
+    for k in 0..n {
+        let i = at + 1 + k * 3
+        let e = world.Edit { x: d[i].to_i32(), z: d[i + 1].to_i32(), y: (d[i + 2] >> 8).to_i32(), b: d[i + 2].to_u8() }
+        if !core.block.exists(e.b) || e.y >= world.H { continue }
+        g.note(e.x >> 4, e.z >> 4)
+        if g.grid.is_pending(e.x >> 4, e.z >> 4) { g.far.late.push(e) } else { let _ = g.grid.set(e.x, e.y, e.z, e.b) }
+    }
+
+    let keep: u64 = 0
+    for k in 0..g.far.pending.len() {
+        let u = g.far.pending[k]
+        if u.seq <= d[0] { continue }
+        g.far.pending[keep] = u
+        keep += 1
+        g.predict(u)
+    }
+    g.far.pending.truncate(keep)
+    let now = g.me.body.pos
+    let off = Vec3 { x: was.x - now.x, y: was.y - now.y, z: was.z - now.z }
+    if away(was, now) > 3.0 {
+        g.far.slip = Vec3 {}
+        g.me.prev = now
+    } else {
+        let s = g.far.slip
+        g.far.slip = Vec3 { x: s.x + off.x, y: s.y + off.y, z: s.z + off.z }
+        let p = g.me.prev
+        g.me.prev = Vec3 { x: p.x - off.x, y: p.y - off.y, z: p.z - off.z }
+    }
+    true
+}
+
+priv fn get_at(w: [u32], ox: f64, oz: f64) -> Vec3 { Vec3 { x: ox + signed(w[1] & 0xffff) / 256.0, y: (w[2] & 0xffff).to_f64() / 128.0, z: oz + signed(w[1] >> 16) / 256.0 } }
+
+priv fn Game.take_mobs(mut g: Game, d: [u32], ox: f64, oz: f64) {
+    for i in 0..g.mobs.len() { g.mobs[i].think = 1 }
+    for k in 0..d.len() / 3 {
+        let w = d[k * 3..k * 3 + 3]
+        let id = w[0] & 0xffff
+        let kind = (w[0] >> 24 & 7).to_u8()
+        if kind > FRIEND { continue }
+        let pos = get_at(w, ox, oz)
+        let yaw = (w[0] >> 16 & 255).to_f64() / 256.0 * std.f64.PI * 2.0
+        let at = g.mobs.len()
+        for i in 0..g.mobs.len() { if g.mobs[i].id == id && g.mobs[i].kind == kind { at = i } }
+        if at == g.mobs.len() {
+            let m = Mob.new(kind, pos)
+            m.id = id
+            m.yaw = yaw
+            m.prev_yaw = yaw
+            g.mobs.push(m)
+        }
+        g.mobs[at].goal = pos
+        g.mobs[at].goal_yaw = yaw
+        g.mobs[at].hurt = w[0] >> 27 & 1
+        g.mobs[at].dying = w[0] >> 28 & 1
+        g.mobs[at].think = 0
+    }
+    let keep: u64 = 0
+    for i in 0..g.mobs.len() {
+        if g.mobs[i].think != 0 { continue }
+        g.mobs[keep] = g.mobs[i]
+        keep += 1
+    }
+    g.mobs.truncate(keep)
+}
+
+priv fn Game.take_drops(mut g: Game, d: [u32], ox: f64, oz: f64) {
+    for i in 0..g.drops.len() { g.drops[i].delay = 1 }
+    for k in 0..d.len() / 3 {
+        let w = d[k * 3..k * 3 + 3]
+        let id = w[0] & 0xffff
+        let s = unpack((w[0] >> 16 & 255) | 256)
+        if s.n == 0 { continue }
+        let pos = get_at(w, ox, oz)
+        let at = g.drops.len()
+        for i in 0..g.drops.len() { if g.drops[i].id == id { at = i } }
+        if at == g.drops.len() { g.drops.push(Drop { id, body: Body { pos, half: 0.125, height: 0.25 }, prev: pos, s }) }
+        g.drops[at].s = s
+        g.drops[at].body.vel = pos
+        g.drops[at].delay = 0
+    }
+    let keep: u64 = 0
+    for i in 0..g.drops.len() {
+        if g.drops[i].delay != 0 { continue }
+        g.drops[keep] = g.drops[i]
+        keep += 1
+    }
+    g.drops.truncate(keep)
+}
+
+/// Sounds the server sent since the last call.
+pub fn Game.take_sounds(mut g: Game, mut out: [u32]) -> u64 {
+    let n = std.num.min(out.len(), g.far.sounds.len())
+    for i in 0..n { out[i] = g.far.sounds[i] }
+    g.far.sounds.clear()
+    n
+}
+
+/// Other players to label: place in the list and x, y, z of the spot above the head.
+pub fn Game.friends(g: Game, t: f64, mut out: [f64]) -> u64 {
+    let n: u64 = 0
+    for m in g.mobs {
+        if m.kind != FRIEND || (n + 1) * 4 > out.len() { continue }
+        let p = between(m.prev, m.body.pos, t)
+        out[n * 4] = (m.id - FRIEND_ID).to_f64()
+        out[n * 4 + 1] = p.x
+        out[n * 4 + 2] = p.y + TALL + 0.35
+        out[n * 4 + 3] = p.z
+        n += 1
+    }
+    n
+}

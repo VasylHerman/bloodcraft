@@ -31,3 +31,24 @@ vanish when every player still in the world is more than 72 blocks away.
 | Server | a pool looked up by position; players may be any distance apart | a pool holds chunks far apart and reuses its slots |
 | Same world | both give the same blocks, light and edit marks | a pool lights and marks like a window |
 | Loading | square round every player, taking turns, nearest first; dropped 2 chunks beyond everybody's square | players far apart both get their chunks and only lonely chunks go |
+
+## Server
+
+`server/` runs the same module as the page, one instance per open world. It moves messages and never decides a rule.
+
+| Behaviour | Value | Test |
+|---|---|---|
+| Link | 16 random bytes in the part of the address after `#`, which browsers do not send; stored as a SHA-256 hash | tests/server.mjs |
+| Player | a random key kept by the browser brings back the same body and things; also stored as a hash | tests/server.mjs |
+| Tick | 20 a second; one input per player, two when more than three wait, at most 1.05 a tick over time | tests/delay.mjs |
+| Silence | after 20 ticks without input the keys are let go | - |
+| Own movement | shown at once; each state replaces it with the server's and replays the inputs not yet confirmed | own movement is guessed right in spite of delay, tests/delay.mjs |
+| Everything else | glides half the remaining way to its last known place each tick | guests see blocks, items, health and each other |
+| Sent | own body every tick; screen values, mobs and items only when changed; mobs within 72 blocks, players within 110 | quiet ticks cost little |
+| Chunks | fresh terrain is made from the seed in the browser; only chunks that differ are sent | changes to a chunk on its way are kept for it |
+| Saving | every 10 s, when the last player leaves and on shutdown, in one transaction; what fails waits for the next try while play goes on | tests/store.mjs |
+| Lost line | the page keeps trying; the world is loaded again from scratch on return | tests/delay.mjs |
+| Bad messages | close that connection only; if the module ever traps, the world restarts from its last save | tests/server.mjs, mangled states and players are refused or harmless |
+| Limits | 4 players a world, 40 connections, 8 per address, 6 open worlds, 500 worlds, 10 new worlds per address an hour, 1 KB a message, 80 messages a second | tests/server.mjs |
+
+There are no database backups.

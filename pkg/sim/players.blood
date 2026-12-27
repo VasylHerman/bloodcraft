@@ -48,6 +48,8 @@ pub struct Player {
     pub screen: u32 = 0
     /// The chest or furnace on the screen.
     pub open: Cell
+    /// Number of the last input used.
+    pub seq: u32 = 0
 }
 
 pub fn Player.new(spawn: Vec3) -> Player { Player { body: Body { pos: spawn, half: HALF, height: TALL }, prev: spawn, spawn, open: Cell { x: 0, y: -1, z: 0 } } }
@@ -79,7 +81,7 @@ pub fn Game.hunted(g: Game, p: Vec3) -> Option<(u64, f64)> {
     best
 }
 
-priv fn flat(a: Vec3, b: Vec3) -> f64 { ((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)).sqrt() }
+fn flat(a: Vec3, b: Vec3) -> f64 { ((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)).sqrt() }
 
 /// Horizontal distance to the closest player, dead or alive.
 pub fn Game.remote(g: Game, p: Vec3) -> f64 {
@@ -101,6 +103,8 @@ pub fn Game.join(mut g: Game) -> Option<u64> {
         g.focus(i)
         g.me = Player.new(g.home)
         g.me.here = true
+        while g.links.len() <= i { g.links.push(Link {}) }
+        g.links[i] = Link {}
         return .Some(i)
     }
     .None

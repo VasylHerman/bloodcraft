@@ -4,6 +4,8 @@ namespace sim
 pub const PIG: u8 = 0
 pub const ZOMBIE: u8 = 1
 pub const SHEEP: u8 = 2
+/// Another player, only ever in a guest's copy of the world.
+pub const FRIEND: u8 = 3
 /// Of each kind.
 const MAX_TAME: u64 = 8
 const MAX_ZOMBIES: u64 = 12
@@ -13,6 +15,7 @@ const BREAK_TICKS: u32 = 240
 @derive(Copy)
 pub struct Mob {
     pub kind: u8
+    pub id: u32 = 0
     pub body: Body
     pub prev: Vec3
     pub yaw: f64 = 0.0
@@ -33,11 +36,15 @@ pub struct Mob {
     /// Ticks spent at a shut door.
     bang: u32 = 0
     stride: f64 = 0.0
+    /// Where the server last put it.
+    goal: Vec3 = Vec3 {}
+    goal_yaw: f64 = 0.0
 }
 
 pub fn Mob.new(kind: u8, pos: Vec3) -> Mob {
     if kind == PIG { return Mob { kind, body: Body { pos, half: 0.45, height: 0.9 }, prev: pos, health: 10.0 } }
     if kind == SHEEP { return Mob { kind, body: Body { pos, half: 0.45, height: 1.3 }, prev: pos, health: 8.0 } }
+    if kind == FRIEND { return Mob { kind, body: Body { pos, half: HALF, height: TALL }, prev: pos, health: 20.0 } }
     Mob { kind, body: Body { pos, half: 0.3, height: 1.95 }, prev: pos, health: 20.0 }
 }
 
@@ -76,7 +83,9 @@ priv fn Game.try_spawn(mut g: Game, kind: u8, i: u64) {
         while y > 1 && clear(g.grid, x, y - 1, z) { y -= 1 }
     }
     if !g.may_spawn(kind, x, y, z) { return }
-    g.mobs.push(Mob.new(kind, Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 }))
+    let m = Mob.new(kind, Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 })
+    m.id = g.number()
+    g.mobs.push(m)
 }
 
 priv fn voice(kind: u8) -> u32 { if kind == PIG { SND_PIG } else if kind == SHEEP { SND_SHEEP } else { SND_ZOMBIE } }

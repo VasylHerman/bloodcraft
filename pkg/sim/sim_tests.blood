@@ -14,7 +14,7 @@ fn arena() -> Game {
 }
 
 fn run(mut g: Game, ticks: u64) { for _ in 0..ticks { g.tick() } }
-priv fn near(a: f64, b: f64, e: f64) -> bool { (a - b).abs() < e }
+fn near(a: f64, b: f64, e: f64) -> bool { (a - b).abs() < e }
 fn put_block(mut g: Game, x: i32, y: i32, z: i32, b: u8) { let _ = g.set_block(x, y, z, b) }
 
 test "jump apex is 1.252 blocks" {
