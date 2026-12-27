@@ -87,6 +87,15 @@ async function play(seed) {
   $('quit').onclick = async () => { await save(); location.search = '' }
   $('t-bag').onclick = () => { if (active()) act(1, 0, 0) }
   $('t-menu').onclick = pause
+  $('full').hidden = !document.fullscreenEnabled // iPhone has none
+  $('full').onclick = async () => {
+    if (document.fullscreenElement) return document.exitFullscreen()
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }) } catch (err) { console.warn('full screen:', err.message); return }
+    if (touch) screenLock()
+  }
+  // desktops refuse the lock
+  const screenLock = () => globalThis.screen.orientation?.lock?.('landscape').catch(() => {})
+  document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen' })
   canvas.addEventListener('click', () => { if (active() && !document.pointerLockElement) lock() })
   ui.bar.addEventListener('pointerdown', (ev) => { const s = ev.target.closest('[data-pick]'); if (s) input.state.selected = Number(s.dataset.pick) })
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && active()) pause() })
