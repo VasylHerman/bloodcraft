@@ -1,5 +1,6 @@
 // The multiplayer server: links to worlds over HTTP, play over websockets, 20 ticks a second.
 import { World } from './world.mjs'
+import { LAND } from '../web/wasm.js'
 import { tidy } from '../web/commands.js'
 import { memoryStore, postgresStore } from './store.mjs'
 
@@ -66,7 +67,7 @@ const server = Bun.serve({
       try {
         if (await store.count() >= MAX.worlds) return json({ error: 'The server has no room for more worlds.' }, 503)
         const world = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')
-        await store.create(hash(world), seed)
+        await store.create(hash(world), seed, LAND)
         return json({ world })
       } catch (err) { log('new world failed:', err.message); return json({ error: 'The server cannot reach its storage. Try again soon.' }, 503) }
     }

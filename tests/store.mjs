@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { startServer, join, until, sleep } from './lib/guest.mjs'
+import { createHash } from 'node:crypto'
 import { gather } from '../web/backup.js'
 
 const docker = (...a) => execFileSync('docker', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -11,7 +12,14 @@ docker('run', '-d', '--rm', '--name', name, '--tmpfs', '/var/lib/postgresql', '-
 const env = { DATABASE_URL: `postgres://postgres:test@127.0.0.1:${port}/postgres` }
 let s
 try {
+  // a database from before there were two lands
+  const old = Buffer.alloc(16, 7).toString('base64url'), sql = (q) => docker('exec', name, 'psql', '-h', '127.0.0.1', '-U', 'postgres', '-Atqc', q)
+  await until('postgres', () => { try { return sql('select 1') } catch { return false } }, 30000)
+  sql('create table worlds (id serial primary key, link text not null unique, seed bigint not null, state bytea, made timestamptz not null default now(), saved timestamptz)')
+  sql(`insert into worlds (link, seed) values ('${createHash('sha256').update(old).digest('hex')}', 42)`)
   s = await startServer(env)
+  const o = await join(s, old), fresh = await s.create(42), f = await join(s, fresh)
+  assert.deepEqual([o.land, f.land], [1, 2]); assert.ok(o.eye()[1] > 40); o.leave(); f.leave()
   const world = await s.create(7), a = await join(s, world, { name: 'Ann' })
   a.pitch = -1.5; a.buttons = 128
   const [x, y, z] = a.eye().map(Math.floor), floor = y - 2
@@ -40,7 +48,7 @@ try {
   docker('exec', name, 'psql', '-U', 'postgres', '-qc', 'select pg_terminate_backend(pid) from pg_stat_activity where pid <> pg_backend_pid() and usename is not null')
   await sleep(1200); await until('recovers', async () => (await s.status()).ok, 15000); assert.equal(b.ended, null)
   b.leave(); await until('closed', async () => (await s.status()).worlds === 0)
-  assert.equal(docker('exec', name, 'psql', '-U', 'postgres', '-Atc', 'select count(*) from players'), '1')
+  assert.equal(docker('exec', name, 'psql', '-U', 'postgres', '-Atc', `select count(*) from players p join worlds w on w.id = p.world where seed = 7`), '1')
   console.log('store: ok')
 } catch (err) { console.error(s?.out.join('')); throw err } finally { await s?.stop(); docker('rm', '-f', name) }
 process.exit(0)

@@ -2,7 +2,7 @@ namespace sim
 
 /// Flat stone up to y = 10 over 5 x 5 chunks, player standing at (24.5, 11, 24.5).
 fn arena() -> Game {
-    let g = Game.new(1, 2)
+    let g = Game.new(1, 1, 2)
     let c = Vec.filled<u8>(world.CHUNK_CELLS, core.block.AIR)
     for z in 0..16i32 { for x in 0..16i32 { for y in 0..=10i32 { c[world.cell(x, y, z)] = core.block.STONE } } }
     for z in -1..=3i32 { for x in -1..=3i32 { g.grid.insert(x, z, c) } }
@@ -513,7 +513,7 @@ test "version 4 saves still load" {
     let cut = n - MOB_WORDS - 7
     for i in 0..n - 7 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
     v[0] = 4
-    let h = Game.new(1, 2)
+    let h = Game.new(1, 1, 2)
     h.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
     assert h.load(v) && h.me.bed == g.me.bed && h.mobs.len() == 1 && h.mobs[0].kind == PIG && h.me.slots[WORN].n == 0
 }
@@ -589,7 +589,7 @@ test "armour goes on" {
     g.close_screen()
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    let h = Game.new(1, 2)
+    let h = Game.new(1, 1, 2)
     assert h.load(w.view_of()[0..n]) && h.me.slots[WORN] == cap && h.me.slots[WORN + 3] == boots
 }
 
@@ -792,7 +792,7 @@ test "saves round trip and reject damage" {
     g.me.held = core.item.Stack { id: core.item.IRON, n: 5 }
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    let h = Game.new(1, 2)
+    let h = Game.new(1, 1, 2)
     assert h.load(w.view_of()[0..n])
     assert h.me.slots[4] == g.me.slots[4] && h.furnaces[0].x == -5 && h.furnaces[0].slots[1].n == 3 && h.me.hunger == 13
     assert h.me.slots[0] == g.me.held && h.me.held.n == 0
@@ -885,7 +885,7 @@ test "chests keep their items through closing, saving and breaking" {
 
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    let h = Game.new(1, 2)
+    let h = Game.new(1, 1, 2)
     assert h.load(w.view_of()[0..n]) && h.chests[0].slots[0].n == 40 && h.chests[0].slots[26].n == 9
     assert !h.load(w.view_of()[0..n - 1])
 
@@ -912,7 +912,7 @@ test "version 1 saves still load" {
     let n = g.save(mut w)
     // version 1 had no chest count, bed, armour, mobs or drops
     w[0] = 1
-    let h = Game.new(1, 2)
+    let h = Game.new(1, 1, 2)
     assert h.load(w.view_of()[0..n - 11])
     assert h.me.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
@@ -924,9 +924,9 @@ priv fn count_blocks(g: Game, b: u8) -> u64 {
 }
 
 test "natural trees never decay" {
-    let g = Game.new(5, 2)
+    let g = Game.new(5, 1, 2)
     let c = Vec.filled<u8>(world.CHUNK_CELLS, 0)
-    for z in -1..=6i32 { for x in -1..=6i32 { world.generate(5, x, z, mut c); g.grid.insert(x, z, c) } }
+    for z in -1..=6i32 { for x in -1..=6i32 { world.generate(5, 1, x, z, mut c); g.grid.insert(x, z, c) } }
     let leaves: u64 = 0
     for z in 0..96i32 { for x in 0..96i32 { for y in 60..110i32 {
         if g.grid.get(x, y, z) != core.block.LEAVES { continue }
@@ -1075,7 +1075,7 @@ test "respawning at a bed, or at the spawn when it is gone" {
     g.lie_down(Cell { x: 40, y: 11, z: 40 })
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    let h = Game.new(1, 2)
+    let h = Game.new(1, 1, 2)
     assert h.load(w.view_of()[0..n]) && h.me.bed == g.me.bed
     g.hurt(100.0, .None)
     g.respawn()
@@ -1111,7 +1111,7 @@ test "mobs and drops survive a save" {
     g.drops[0].age = 1234
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    let h = Game.new(1, 2)
+    let h = Game.new(1, 1, 2)
     assert h.load(w.view_of()[0..n])
     assert h.mobs.len() == 3 && h.mobs[2].kind == SHEEP && h.mobs[0].kind == PIG && h.mobs[0].health == 4.0 && h.mobs[0].yaw == 1.5
     assert h.mobs[0].body.pos == pig.body.pos && h.mobs[1].kind == ZOMBIE

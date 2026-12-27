@@ -3,7 +3,7 @@ const RETRY = new Set([1001, 1005, 1006, 1011, 1012, 1013, 4006, 4012]), SILENT 
 
 export function createNet({ url, hello, onDown = () => {}, onEnd }) {
   const waiting = [], wants = new Map(), stats = { bytes: 0, states: 0, joins: 0 }
-  let ws, on = null, tries = 0, over = false, up = false, heard = 0, timer, seedFor = null
+  let ws, on = null, tries = 0, over = false, up = false, heard = 0, timer, greeted = null
 
   function open() {
     const me = ws = new WebSocket(url)
@@ -17,7 +17,7 @@ export function createNet({ url, hello, onDown = () => {}, onEnd }) {
     }
     me.onclose = ({ code, reason }) => { if (me === ws) lost(code, reason) }
   }
-  const greet = (m) => { if (seedFor && typeof m === 'string') { const { t, seed } = JSON.parse(m); if (t === 'welcome') { seedFor(seed); seedFor = null } } }
+  const greet = (m) => { if (greeted && typeof m === 'string') { const w = JSON.parse(m); if (w.t === 'welcome') { greeted(w); greeted = null } } }
   function lost(code, reason) {
     ws = null; up = false; clearTimeout(timer)
     if (over) return
@@ -43,8 +43,8 @@ export function createNet({ url, hello, onDown = () => {}, onEnd }) {
   return {
     stats,
     get up() { return up },
-    // the seed, without using up the message
-    peek(f) { seedFor = f; for (const m of waiting) greet(m) },
+    // the welcome, without using up the message
+    peek(f) { greeted = f; for (const m of waiting) greet(m) },
     start(handlers) { on = handlers; for (const m of waiting.splice(0)) take(m) },
     input(seq, buttons, pressed, yaw, pitch, selected) {
       const d = new Uint32Array(7), f = new Float32Array(d.buffer)

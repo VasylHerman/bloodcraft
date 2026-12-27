@@ -33,7 +33,7 @@ assert.equal(down.suggestedFilename(), 'bloodcraft-1.world'); const file = readF
 const c = await page(), load = (p, buffer) => p.setInputFiles('#file', { name: 'x.world', mimeType: 'application/octet-stream', buffer })
 await menu(c)
 const m = JSON.parse(gunzipSync(file)), twist = (f) => { const d = structuredClone(m); f(d); return gzipSync(JSON.stringify(d)) }
-const mangled = [Buffer.from('hello'), file.subarray(0, file.length / 2), twist(d => { d.format = 'x' }), twist(d => { d.seed = 2 }), twist(d => { d.player.words[0] = 99 }), twist(d => { d.chunks[0][2] = btoa('abc') }), twist(d => { delete d.player }), twist(d => { d.chunks[0][0] = '1,1' })]
+const mangled = [Buffer.from('hello'), file.subarray(0, file.length / 2), twist(d => { d.format = 'x' }), twist(d => { d.seed = 2 }), twist(d => { d.land = 0 }), twist(d => { d.player.words[0] = 99 }), twist(d => { d.chunks[0][2] = btoa('abc') }), twist(d => { delete d.player }), twist(d => { d.chunks[0][0] = '1,1' })]
 for (const x of mangled) { await c.evaluate(() => { document.getElementById('saved').textContent = '' }); await load(c, x); await c.waitForFunction(() => /not a BloodCraft world/.test(document.getElementById('saved').textContent)) }
 assert.deepEqual(await stored(c), { worlds: [], chunks: [] })
 await load(c, file); await c.waitForURL(/seed=1/); await play(c)
@@ -47,6 +47,14 @@ let asked = 0; c.once('dialog', d => { asked++; d.dismiss() }); await load(c, fi
 assert.equal(asked, 1); assert.equal((await stored(c)).chunks.length, first.chunks.length + 2)
 c.once('dialog', d => { asked++; d.accept() }); await load(c, file); await c.waitForURL(/seed=1/); await menu(c)
 assert.equal(asked, 2); assert.deepEqual((await stored(c)).chunks.map(x => x[0]).sort(), [...first.chunks.map(x => x[0]), '12,0,0'].sort())
+
+// files and worlds from before there were two lands keep theirs
+assert.equal((await stored(c)).worlds[0].land, 2)
+const d = await page(), ground = () => d.evaluate(() => { const { w, h } = game, p = w.alloc(32768), q = w.alloc(34825), n = [0, 0]; for (let x = -1; x < 2; x++) for (let z = -1; z < 2; z++) { w.e.bc_chunk(h, x, z, p, 32768, q, 34825); const has = w.view('u8', p, 32768).slice(); for (const land of [1, 2]) { w.e.bc_generate(1, land, x, z, p, 32768); w.view('u8', p, 32768).forEach((b, i) => { if ((i & 127) < 50 && b !== has[i]) n[land - 1]++ }) } } return n })
+await menu(d); await load(d, twist(x => { x.version = 1; delete x.land; x.chunks = [] })); await d.waitForURL(/seed=1/); await play(d)
+const same = await ground(); assert.equal(same[0], 0); assert.ok(same[1] > 0); await d.evaluate(() => game.save()); await menu(d); assert.equal((await stored(d)).worlds[0].land, 1)
+await d.evaluate(async () => { const db = await new Promise(ok => { const r = indexedDB.open('bloodcraft', 1); r.onsuccess = () => ok(r.result) }), t = db.transaction('worlds', 'readwrite'), o = t.objectStore('worlds'); o.get(1).onsuccess = (e) => { const x = e.target.result; delete x.land; o.put(x) }; await new Promise(ok => { t.oncomplete = ok }); db.close() })
+await play(d); assert.equal((await ground())[0], 0)
 
 await b.close(); s.close(); assert.deepEqual(errors, [])
 console.log('backup: ok')

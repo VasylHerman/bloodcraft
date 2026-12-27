@@ -20,9 +20,9 @@ export class World {
 
   constructor(module, store, row, log) {
     const w = this.w = open(module), e = this.e = w.e
-    Object.assign(this, { store, id: row.id, seed: row.seed, log, players: new Map(), changed: new Set(), staged: new Map(), known: new Map(), reading: new Set(), copies: new Set(), ticks: [], loads: [], saving: null, savedAt: Date.now(), failed: null, saveError: null })
+    Object.assign(this, { store, id: row.id, seed: row.seed, land: row.land, log, players: new Map(), changed: new Set(), staged: new Map(), known: new Map(), reading: new Set(), copies: new Set(), ticks: [], loads: [], saving: null, savedAt: Date.now(), failed: null, saveError: null })
     this.at = w.alloc(8); this.cells = w.alloc(CHUNK); this.enc = w.alloc(ENCODED); this.saveBuf = w.alloc(SAVE * 4); this.state = w.alloc(STATE * 4); this.spot = w.alloc(40)
-    this.h = e.bc_open(row.seed, RADIUS)
+    this.h = e.bc_open(row.seed, row.land, RADIUS)
   }
 
   // Joining takes one step, so the welcome matches the world it describes.
@@ -34,7 +34,7 @@ export class World {
     this.drain()
     Object.assign(peer, { place: i, queue: [], inputs: 0, allow: 5, idle: 0, seq: 0, yaw: 0, pitch: 0 })
     this.players.set(i, peer)
-    peer.send(JSON.stringify({ t: 'welcome', seed: this.seed, you: i, changed: [...this.changed].flatMap(k => k.split(',').map(Number)) }))
+    peer.send(JSON.stringify({ t: 'welcome', seed: this.seed, land: this.land, you: i, changed: [...this.changed].flatMap(k => k.split(',').map(Number)) }))
     this.names()
     peer.dead = this.where(i)[3]
     this.tell(`${peer.name} joined.`)
@@ -149,7 +149,7 @@ export class World {
       const [cx, cz] = w.view('i32', this.at, 2), k = keyOf(cx, cz)
       if (this.staged.has(k)) this.put(cx, cz, this.staged.get(k))
       else if (this.changed.has(k)) this.read(cx, cz)
-      else { e.bc_generate(this.seed, cx, cz, this.cells, CHUNK); e.bc_put_chunk(h, cx, cz, this.cells, CHUNK, 0) }
+      else { e.bc_generate(this.seed, this.land, cx, cz, this.cells, CHUNK); e.bc_put_chunk(h, cx, cz, this.cells, CHUNK, 0) }
     }
     for (let i = 0; i < 4 && e.bc_next_unload(h, this.at, 2); i++);
   }
@@ -157,7 +157,7 @@ export class World {
   put(cx, cz, bytes) {
     const { e, h, w } = this
     w.view('u8', this.enc, bytes.length).set(bytes)
-    if (!e.bc_decode(this.enc, bytes.length, this.cells, CHUNK)) { this.log(`world ${this.id}: chunk ${cx},${cz} was unreadable and was regenerated`); e.bc_generate(this.seed, cx, cz, this.cells, CHUNK) }
+    if (!e.bc_decode(this.enc, bytes.length, this.cells, CHUNK)) { this.log(`world ${this.id}: chunk ${cx},${cz} was unreadable and was regenerated`); e.bc_generate(this.seed, this.land, cx, cz, this.cells, CHUNK) }
     e.bc_put_chunk(h, cx, cz, this.cells, CHUNK, 1)
   }
 

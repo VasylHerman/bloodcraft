@@ -86,32 +86,32 @@ pub const REACH: f64 = 4.5
 pub const HIT_REACH: f64 = 3.0
 
 /// Nearest dry column to the origin.
-priv fn find_spawn(seed: u32) -> Vec3 {
+priv fn find_spawn(seed: u32, land: u32) -> Vec3 {
     for r in 0..200i32 {
         for k in 0..8i32 {
             let x = [1i32, 1, 0, -1, -1, -1, 0, 1][k.to_u64()] * r * 12 + 8
             let z = [0i32, 1, 1, 1, 0, -1, -1, -1][k.to_u64()] * r * 12 + 8
             let c = world.column(seed, x, z)
-            if c.h > world.SEA + 1 && c.h < 90 && c.biome != world.DESERT { return Vec3 { x: x.to_f64() + 0.5, y: 100.0, z: z.to_f64() + 0.5 } }
+            if c.h > world.SEA + 1 && c.h < 90 && c.biome != world.DESERT && !(land == world.CAVERNS && world.carved(seed, land, c, x, c.h, z)) { return Vec3 { x: x.to_f64() + 0.5, y: 100.0, z: z.to_f64() + 0.5 } }
         }
     }
     Vec3 { x: 8.5, y: 100.0, z: 8.5 }
 }
 
-pub fn Game.new(seed: u32, radius: i32) -> Game { build(seed, radius, move world.Grid.new(torus_bits(radius))) }
+pub fn Game.new(seed: u32, land: u32, radius: i32) -> Game { build(seed, land, radius, move world.Grid.new(torus_bits(radius))) }
 
 /// A world for several players, nobody in it yet.
-pub fn Game.shared(seed: u32, radius: i32) -> Game {
+pub fn Game.shared(seed: u32, land: u32, radius: i32) -> Game {
     let side = (radius * 2 + 5).to_u64()
-    let g = build(seed, radius, move world.Grid.pooled(side * side * MAX_PLAYERS))
+    let g = build(seed, land, radius, move world.Grid.pooled(side * side * MAX_PLAYERS))
     g.me.here = false
     g.grid.logging = true
     g
 }
 
-priv fn build(seed: u32, radius: i32, move grid: world.Grid) -> Game {
+priv fn build(seed: u32, land: u32, radius: i32, move grid: world.Grid) -> Game {
     let updates = Updates.new(grid)
-    let spawn = find_spawn(seed)
+    let spawn = find_spawn(seed, land)
     let me = Player.new(spawn)
     me.here = true
     Game {

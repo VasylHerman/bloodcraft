@@ -8,10 +8,10 @@ export async function openStorage() {
   const pending = new Map() // chunks not yet on disk
   let last = Promise.resolve()
 
-  const write = async (seed, player) => {
+  const write = async (seed, land, player) => {
     const batch = [...pending]
     const t = db.transaction(['worlds', 'chunks'], 'readwrite', { durability: 'strict' })
-    t.objectStore('worlds').put({ seed, player, saved: Date.now() })
+    t.objectStore('worlds').put({ seed, land, player, saved: Date.now() })
     for (const [k, v] of batch) t.objectStore('chunks').put(v, k)
     await new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error ?? Error('save aborted')) })
     for (const [k, v] of batch) if (pending.get(k) === v) pending.delete(k)
@@ -25,18 +25,19 @@ export async function openStorage() {
       const [world, keys, values] = await Promise.all([done(t.objectStore('worlds').get(seed)), done(c.getAllKeys(mine(seed))), done(c.getAll(mine(seed)))])
       return { ...world, chunks: keys.map((k, i) => [...k.split(',').slice(1).map(Number), values[i]]) }
     },
-    async restore({ seed, player, saved, chunks }) {
+    async restore({ seed, land, player, saved, chunks }) {
       const t = db.transaction(['worlds', 'chunks'], 'readwrite', { durability: 'strict' }), c = t.objectStore('chunks')
       c.delete(mine(seed))
       for (const [cx, cz, b] of chunks) c.put(b, `${seed},${cx},${cz}`)
-      t.objectStore('worlds').put({ seed, player, saved })
+      t.objectStore('worlds').put({ seed, land, player, saved })
       await new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error ?? Error('the world could not be stored')) })
     },
     worlds: () => done(db.transaction('worlds').objectStore('worlds').getAll()),
-    player: async (seed) => (await done(db.transaction('worlds').objectStore('worlds').get(seed)))?.player ?? null,
+    // no land: made before there were two
+    world: async (seed) => { const w = await done(db.transaction('worlds').objectStore('worlds').get(seed)); return w && { land: 1, ...w } },
     chunk: async (seed, cx, cz) => { const k = `${seed},${cx},${cz}`; return pending.get(k) ?? await done(db.transaction('chunks').objectStore('chunks').get(k)) ?? null },
     stage: (seed, cx, cz, bytes) => pending.set(`${seed},${cx},${cz}`, bytes),
     // a failed write keeps its chunks staged for the next one
-    commit: (seed, player) => (last = last.catch(() => {}).then(() => write(seed, player))),
+    commit: (seed, land, player) => (last = last.catch(() => {}).then(() => write(seed, land, player))),
   }
 }

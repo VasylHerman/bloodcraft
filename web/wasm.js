@@ -22,4 +22,6 @@ export function open(module) {
   }
   return { e, view, alloc, trap }
 }
+/// What new worlds are made of, see docs/spec/terrain.md.
+export const LAND = 2
 export const CHUNK = 32768, PAD = 5832, QUAD = 32, MAX_SOLID = 24576, MAX_WATER = 12288

@@ -2,7 +2,7 @@ namespace sim
 
 /// The flat arena for several players, and a guest's copy of it.
 fn server(players: u64) -> Game {
-    let g = Game.shared(1, 2)
+    let g = Game.shared(1, 1, 2)
     floor(mut g)
     for i in 0..players {
         let _ = g.join()
@@ -14,7 +14,7 @@ fn server(players: u64) -> Game {
 }
 
 fn visitor() -> Game {
-    let g = Game.new(1, 2)
+    let g = Game.new(1, 1, 2)
     g.visit()
     floor(mut g)
     g

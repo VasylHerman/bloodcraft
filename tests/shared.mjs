@@ -14,7 +14,7 @@ const logs = [], start = () => World.open(module, store, row(), (m) => logs.push
 class Peer {
   constructor(key) { Object.assign(this, { key, name: key, open: true, closed: null, seq: 0, hudWords: new Uint32Array(104), yaw: 0, pitch: 0 }) }
   send(m) {
-    if (typeof m === 'string') { const o = JSON.parse(m); if (o.t === 'welcome') { this.w = open(module); this.h = this.w.e.bc_init(o.seed, 3); this.buf = this.w.alloc(32768 * 4); this.view = this.w.alloc(96); this.hp = this.w.alloc(416); this.bx = this.w.alloc(32768); this.w.e.bc_visit(this.h, this.buf, 0) } return }
+    if (typeof m === 'string') { const o = JSON.parse(m); if (o.t === 'welcome') { this.w = open(module); this.h = this.w.e.bc_init(o.seed, o.land, 3); this.buf = this.w.alloc(32768 * 4); this.view = this.w.alloc(96); this.hp = this.w.alloc(416); this.bx = this.w.alloc(32768); this.w.e.bc_visit(this.h, this.buf, 0) } return }
     if (m[0] !== 1) return
     this.w.view('u32', this.buf, m.length - 1).set(m.subarray(1)); assert.ok(this.w.e.bc_apply(this.h, this.buf, m.length - 1))
     this.boxes = this.w.e.bc_frame(this.h, 1, this.view, 12, this.hp, 104, this.bx, 8192); this.hudWords = this.w.view('u32', this.hp, 104).slice()

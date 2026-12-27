@@ -31,7 +31,7 @@ export async function join(server, world, { name = 'Tester', key = newKey(), rad
   const eye = () => { e.bc_frame(g.h, 1, view, 12, hud, 104, boxes, 512 * 16); return [...w.view('f64', view, 3)] }
   net.start({
     welcome(m) {
-      g.you = m.you; g.seed = m.seed; g.seq = 0; g.h ??= e.bc_init(m.seed, radius)
+      g.you = m.you; g.seed = m.seed; g.land = m.land; g.seq = 0; g.h ??= e.bc_init(m.seed, m.land, radius)
       const p = m.changed.length ? w.alloc(m.changed.length * 4) : at
       w.view('i32', p, m.changed.length).set(m.changed); e.bc_visit(g.h, p, m.changed.length); g.settled = 0; first()
     },
@@ -44,7 +44,7 @@ export async function join(server, world, { name = 'Tester', key = newKey(), rad
     },
   })
   const put = (cx, cz, b) => {
-    if (b) { w.view('u8', enc, b.length).set(b); if (!e.bc_decode(enc, b.length, cells, 32768)) throw Error('bad chunk') } else e.bc_generate(g.seed, cx, cz, cells, 32768)
+    if (b) { w.view('u8', enc, b.length).set(b); if (!e.bc_decode(enc, b.length, cells, 32768)) throw Error('bad chunk') } else e.bc_generate(g.seed, g.land, cx, cz, cells, 32768)
     e.bc_put_chunk(g.h, cx, cz, cells, 32768, b ? 1 : 0)
   }
   g.step = () => {

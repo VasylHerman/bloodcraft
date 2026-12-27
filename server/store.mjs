@@ -5,8 +5,8 @@ export function memoryStore() {
   const worlds = [], store = {
     down: false,
     check() { if (store.down) throw Error('store is down') },
-    async create(link, seed) { store.check(); worlds.push({ id: worlds.length + 1, link: String(link), seed, state: null, chunks: new Map(), players: new Map() }) },
-    async find(link) { store.check(); const w = worlds.find(x => x.link === String(link)); return w ? { id: w.id, seed: w.seed, state: w.state } : null },
+    async create(link, seed, land) { store.check(); worlds.push({ id: worlds.length + 1, link: String(link), seed, land, state: null, chunks: new Map(), players: new Map() }) },
+    async find(link) { store.check(); const w = worlds.find(x => x.link === String(link)); return w ? { id: w.id, seed: w.seed, land: w.land, state: w.state } : null },
     async count() { store.check(); return worlds.length },
     async changed(id) { store.check(); return [...worlds[id - 1].chunks.keys()].map(k => k.split(',').map(Number)) },
     async chunk(id, cx, cz) { store.check(); return worlds[id - 1].chunks.get(`${cx},${cz}`) },
@@ -26,11 +26,13 @@ export function memoryStore() {
 export async function postgresStore(url) {
   const sql = new SQL({ url, max: 4, idleTimeout: 60, connectionTimeout: 5 })
   await sql`create table if not exists worlds (id serial primary key, link text not null unique, seed bigint not null, state bytea, made timestamptz not null default now(), saved timestamptz)`
+  // worlds from before are land 1
+  await sql`alter table worlds add column if not exists land int not null default 1`
   await sql`create table if not exists chunks (world int not null references worlds on delete cascade, cx int not null, cz int not null, cells bytea not null, primary key (world, cx, cz))`
   await sql`create table if not exists players (world int not null references worlds on delete cascade, key text not null, name text not null, state bytea not null, primary key (world, key))`
   return {
-    async create(link, seed) { await sql`insert into worlds (link, seed) values (${link}, ${seed})` },
-    async find(link) { const [w] = await sql`select id, seed, state from worlds where link = ${link}`; return w ? { id: w.id, seed: Number(w.seed), state: w.state } : null },
+    async create(link, seed, land) { await sql`insert into worlds (link, seed, land) values (${link}, ${seed}, ${land})` },
+    async find(link) { const [w] = await sql`select id, seed, land, state from worlds where link = ${link}`; return w ? { id: w.id, seed: Number(w.seed), land: w.land, state: w.state } : null },
     async count() { return Number((await sql`select count(*) as n from worlds`)[0].n) },
     async changed(id) { return (await sql`select cx, cz from chunks where world = ${id}`).map(r => [r.cx, r.cz]) },
     async chunk(id, cx, cz) { const [r] = await sql`select cells from chunks where world = ${id} and cx = ${cx} and cz = ${cz}`; if (!r) throw Error(`chunk ${cx},${cz} is missing`); return r.cells },

@@ -4,7 +4,7 @@ namespace wasm
 // ── Workers ──────────────────────────────────────────────────────────────────────────────────
 
 @export("bc_generate")
-pub fn bc_generate(seed: u32, cx: i32, cz: i32, mut out: [u8]) { world.generate(seed, cx, cz, mut out) }
+pub fn bc_generate(seed: u32, land: u32, cx: i32, cz: i32, mut out: [u8]) { world.generate(seed, land, cx, cz, mut out) }
 
 @export("bc_decode")
 pub fn bc_decode(data: [u8], mut out: [u8]) -> bool { world.decode(data, mut out) }
@@ -28,7 +28,7 @@ pub fn bc_paint(mut out: [u32]) -> u32 {
 // ── Game ─────────────────────────────────────────────────────────────────────────────────────
 
 @export("bc_init")
-pub fn bc_init(seed: u32, radius: i32) -> u64 { std.hot.box_new<sim.Game>(sim.Game.new(seed, radius)) }
+pub fn bc_init(seed: u32, land: u32, radius: i32) -> u64 { std.hot.box_new<sim.Game>(sim.Game.new(seed, land, radius)) }
 
 @export("bc_free")
 pub fn bc_free(h: u64) -> bool { std.hot.try_box_drop<sim.Game>(h) }
@@ -187,7 +187,7 @@ pub fn bc_load(h: u64, data: [u32]) -> bool {
 // ── Shared worlds: server ────────────────────────────────────────────────────────────────────
 
 @export("bc_open")
-pub fn bc_open(seed: u32, radius: i32) -> u64 { std.hot.box_new<sim.Game>(sim.Game.shared(seed, radius)) }
+pub fn bc_open(seed: u32, land: u32, radius: i32) -> u64 { std.hot.box_new<sim.Game>(sim.Game.shared(seed, land, radius)) }
 
 /// Add a player, saved or new if `data` is empty. Returns their place, -1 if the world is full or
 /// -2 if the save is unreadable.

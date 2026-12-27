@@ -1,4 +1,4 @@
-/// Terrain: a pure function of (seed, chunk). Chunk arrays are indexed `z << 11 | x << 7 | y`.
+/// Terrain: a pure function of (seed, land, chunk). Chunk arrays are indexed `z << 11 | x << 7 | y`.
 namespace world
 
 pub const H: i32 = 128
@@ -11,6 +11,10 @@ pub const FOREST: u8 = 1
 pub const DESERT: u8 = 2
 pub const SNOWY: u8 = 3
 pub const MOUNTAINS: u8 = 4
+
+/// Worlds from before caverns; any other number means this too.
+pub const TUNNELS: u32 = 1
+pub const CAVERNS: u32 = 2
 
 @derive(Copy, Eq, Show)
 pub struct Column { pub h: i32, pub biome: u8 }
@@ -44,17 +48,48 @@ priv fn cave(seed: u32, k: u32, x: i32, y: i32, z: i32) -> f32 {
 @inline(always)
 priv fn mixf(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
-/// Two noise fields sampled every 4 blocks; a tunnel is where both are near zero.
-struct Lattice { a: [f32; 825], b: [f32; 825] }
+/// Field of the caverns: slower, so rooms are wide, and pushed down away from their depth.
+@inline @overflow(wrap)
+priv fn room(seed: u32, x: i32, y: i32, z: i32) -> f32 {
+    let off = (y.to_f32() - 26.0) / 24.0
+    core.noise3(seed + 13, x.to_f32() * 0.017, y.to_f32() * 0.034, z.to_f32() * 0.017) - off * off * 0.35
+}
 
-priv fn lattice(seed: u32, cx: i32, cz: i32) -> Lattice {
-    let l = Lattice { a: [0.0; 825], b: [0.0; 825] }
+const ROOM: f32 = 0.36
+
+/// A ravine at one column: how far off its middle, how wide, and where its roof is.
+@derive(Copy)
+struct Cut { off: f32 = 1.0, wide: f32 = 0.0, roof: i32 = 0 }
+
+@overflow(wrap)
+priv fn cut_at(seed: u32, c: Column, x: i32, z: i32) -> Cut {
+    let fx = x.to_f32()
+    let fz = z.to_f32()
+    let where = core.noise2(seed + 22, fx * 0.0045, fz * 0.0045)
+    if where < 0.18 { return Cut {} }
+    let open = core.noise2(seed + 23, fx * 0.006, fz * 0.006)
+    let roof = std.num.min(44 + (std.f32.max(open + 0.08, 0.0) * 300.0).floor().to_i32(), if c.h > SEA + 5 { c.h } else { c.h - 6 })
+    Cut { off: core.noise2(seed + 21, fx * 0.011, fz * 0.011).abs(), wide: 0.03 + 0.05 * std.f32.smoothstep(0.18, 0.3, where), roof }
+}
+
+/// Ravines narrow towards the floor.
+@inline(always)
+priv fn is_cut(r: Cut, y: i32) -> bool {
+    y >= 10 && y <= r.roof && r.off < r.wide * std.f32.clamp(0.3 + (y - 10).to_f32() * 0.022, 0.3, 1.0)
+}
+
+/// Noise fields sampled every 4 blocks; a tunnel is where the first two are near zero, a cavern where the third is high.
+struct Lattice { a: [f32; 825], b: [f32; 825], c: [f32; 825] }
+
+priv fn lattice(seed: u32, land: u32, cx: i32, cz: i32) -> Lattice {
+    let l = Lattice { a: [0.0; 825], b: [0.0; 825], c: [-1.0; 825] }
     let i: u64 = 0
     for z in 0..5i32 {
         for x in 0..5i32 {
             for y in 0..33i32 {
                 l.a[i] = cave(seed, 0, cx * 16 + x * 4, y * 4, cz * 16 + z * 4)
                 l.b[i] = cave(seed, 1, cx * 16 + x * 4, y * 4, cz * 16 + z * 4)
+                if land == CAVERNS { l.c[i] = room(seed, cx * 16 + x * 4, y * 4, cz * 16 + z * 4) }
                 i += 1
             }
         }
@@ -80,7 +115,7 @@ priv fn is_cave(a: f32, b: f32, y: i32) -> bool {
 priv fn carvable(h: i32, y: i32) -> bool { y > 0 && y <= h && (h > SEA + 2 || y < h - 5) }
 
 /// Same answer as the lattice path, for one cell anywhere.
-pub fn carved(seed: u32, c: Column, x: i32, y: i32, z: i32) -> bool {
+pub fn carved(seed: u32, land: u32, c: Column, x: i32, y: i32, z: i32) -> bool {
     if !carvable(c.h, y) { return false }
     let bx = x & -4
     let by = y & -4
@@ -88,17 +123,21 @@ pub fn carved(seed: u32, c: Column, x: i32, y: i32, z: i32) -> bool {
     let u = (x - bx).to_f32() * 0.25
     let v = (y - by).to_f32() * 0.25
     let w = (z - bz).to_f32() * 0.25
-    let r: [f32; 2] = [0.0, 0.0]
-    for k in 0..2u32 {
+    if land == CAVERNS && is_cut(cut_at(seed, c, x, z), y) { return true }
+    let r: [f32; 3] = [0.0, 0.0, -1.0]
+    for k in 0..(if land == CAVERNS { 3u32 } else { 2 }) {
         let s: [f32; 8] = [0.0; 8]
         for i in 0..8i32 {
-            s[i.to_u64()] = cave(seed, k, bx + (i & 1) * 4, by + ((i >> 1) & 1) * 4, bz + (i >> 2) * 4)
+            let sx = bx + (i & 1) * 4
+            let sy = by + ((i >> 1) & 1) * 4
+            let sz = bz + (i >> 2) * 4
+            s[i.to_u64()] = if k == 2 { room(seed, sx, sy, sz) } else { cave(seed, k, sx, sy, sz) }
         }
         let p = mixf(mixf(s[0], s[2], v), mixf(s[1], s[3], v), u)
         let q = mixf(mixf(s[4], s[6], v), mixf(s[5], s[7], v), u)
         r[k.to_u64()] = mixf(p, q, w)
     }
-    is_cave(r[0], r[1], y)
+    is_cave(r[0], r[1], y) || r[2] > ROOM
 }
 
 /// Ground material, given depth below the surface.
@@ -150,7 +189,7 @@ const TREE_CELL: i32 = 6
 priv fn tree_cell(x: i32) -> i32 { std.i64.div_floor(x.to_i64(), TREE_CELL.to_i64()).to_i32() }
 
 /// Trees come from a jittered world grid, so neighbouring chunks agree on every canopy.
-priv fn trees(seed: u32, cx: i32, cz: i32, mut out: [u8]) {
+priv fn trees(seed: u32, land: u32, cx: i32, cz: i32, mut out: [u8]) {
     let x0 = cx * 16
     let z0 = cz * 16
     for gz in tree_cell(z0 - 2)..=tree_cell(z0 + 17) {
@@ -163,7 +202,7 @@ priv fn trees(seed: u32, cx: i32, cz: i32, mut out: [u8]) {
             if lx < -2 || lx > 17 || lz < -2 || lz > 17 { continue }
             let c = column(seed, tx, tz)
             if (h >> 4) % 100 >= tree_chance(c.biome) || c.h <= SEA + 1 || c.h > 96 { continue }
-            if carved(seed, c, tx, c.h, tz) { continue }
+            if carved(seed, land, c, tx, c.h, tz) { continue }
             tree(mut out, h, lx, c.h, lz)
         }
     }
@@ -213,13 +252,14 @@ priv fn plants(seed: u32, cx: i32, cz: i32, cols: [Column], mut out: [u8]) {
 }
 
 /// Fill `out` (32768 cells) with chunk `(cx, cz)`.
-pub fn generate(seed: u32, cx: i32, cz: i32, mut out: [u8]) {
-    let l = lattice(seed, cx, cz)
+pub fn generate(seed: u32, land: u32, cx: i32, cz: i32, mut out: [u8]) {
+    let l = lattice(seed, land, cx, cz)
     let cols: [Column; 256] = [Column { h: 0, biome: 0 }; 256]
     for z in 0..16i32 {
         for x in 0..16i32 {
             let c = column(seed, cx * 16 + x, cz * 16 + z)
             cols[(z * 16 + x).to_u64()] = c
+            let r = if land == CAVERNS { cut_at(seed, c, cx * 16 + x, cz * 16 + z) } else { Cut {} }
             let u = (x & 3).to_f32() * 0.25
             let w = (z & 3).to_f32() * 0.25
             let base = ((z >> 2) * 165 + (x >> 2) * 33).to_u64()
@@ -232,7 +272,8 @@ pub fn generate(seed: u32, cx: i32, cz: i32, mut out: [u8]) {
                 } else {
                     let i = base + (y >> 2).to_u64()
                     let v = (y & 3).to_f32() * 0.25
-                    if !carvable(c.h, y) || !is_cave(tri(l.a, i, u, v, w), tri(l.b, i, u, v, w), y) { b = ground(c, y) }
+                    let hollow = carvable(c.h, y) && (is_cave(tri(l.a, i, u, v, w), tri(l.b, i, u, v, w), y) || (land == CAVERNS && (is_cut(r, y) || tri(l.c, i, u, v, w) > ROOM)))
+                    if !hollow { b = ground(c, y) }
                 }
                 out[cell(x, y, z)] = b
             }
@@ -245,7 +286,7 @@ pub fn generate(seed: u32, cx: i32, cz: i32, mut out: [u8]) {
     vein(mut out, mut r, core.block.IRON_ORE, 14, 9, 64)
     vein(mut out, mut r, core.block.GOLD_ORE, 3, 9, 32)
     vein(mut out, mut r, core.block.DIAMOND_ORE, 2, 7, 16)
-    trees(seed, cx, cz, mut out)
+    trees(seed, land, cx, cz, mut out)
     plants(seed, cx, cz, cols, mut out)
 }
 

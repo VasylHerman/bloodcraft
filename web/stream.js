@@ -3,7 +3,7 @@ import { CHUNK, PAD, QUAD, MAX_SOLID, MAX_WATER } from './wasm.js'
 
 export const keyOf = (cx, sy, cz) => `${cx},${sy},${cz}`
 
-export function createStream({ w, h, module, seed, renderer, load, onError }) {
+export function createStream({ w, h, module, seed, land, renderer, load, onError }) {
   const n = Math.min(Math.max((navigator.hardwareConcurrency || 4) - 1, 2), 6)
   const at = w.alloc(16), blocks = w.alloc(PAD), light = w.alloc(PAD), cells = w.alloc(CHUNK)
   const solid = w.alloc(MAX_SOLID * QUAD), water = w.alloc(MAX_WATER * QUAD), counts = w.alloc(16)
@@ -30,7 +30,7 @@ export function createStream({ w, h, module, seed, renderer, load, onError }) {
     const end = performance.now() + budgetMs
     for (let r; inGen < n * 3 && (r = e.bc_next_chunk(h, at, 2));) {
       const [cx, cz] = w.view('i32', at, 2), mine = epoch; inGen++
-      load(cx, cz, r).then(saved => { if (mine === epoch) send({ type: 'chunk', seed, cx, cz, saved, epoch }) }, onError)
+      load(cx, cz, r).then(saved => { if (mine === epoch) send({ type: 'chunk', seed, land, cx, cz, saved, epoch }) }, onError)
     }
     while (arrived.length && performance.now() < end) {
       const m = arrived.shift(), t = performance.now()

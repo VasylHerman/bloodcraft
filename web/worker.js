@@ -16,7 +16,7 @@ onmessage = ({ data: m }) => {
         w.view('u8', data, m.saved.length).set(m.saved)
         ok = w.e.bc_decode(data, m.saved.length, cells, CHUNK)
       }
-      if (!ok) w.e.bc_generate(m.seed, m.cx, m.cz, cells, CHUNK)
+      if (!ok) w.e.bc_generate(m.seed, m.land, m.cx, m.cz, cells, CHUNK)
       const out = w.view('u8', cells, CHUNK).slice()
       postMessage({ type: 'chunk', cx: m.cx, cz: m.cz, cells: out, saved: ok, epoch: m.epoch, corrupt: !!m.saved && !ok, ms: performance.now() - t }, [out.buffer])
     } else {

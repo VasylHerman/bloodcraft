@@ -1,7 +1,7 @@
 namespace sim
 
 test "streaming loads nearest first, meshes ready chunks and drops far ones" {
-    let g = Game.new(1, 2)
+    let g = Game.new(1, 1, 2)
     let cells = Vec.filled<u8>(world.CHUNK_CELLS, core.block.AIR)
     assert g.stream.next_mesh(mut g.grid, 0, 4, 0) is .None
     let n: u64 = 0
@@ -21,7 +21,7 @@ test "streaming loads nearest first, meshes ready chunks and drops far ones" {
 }
 
 test "players far apart both get their chunks and only lonely chunks go" {
-    let g = Game.shared(1, 2)
+    let g = Game.shared(1, 1, 2)
     let cells = Vec.filled<u8>(world.CHUNK_CELLS, core.block.STONE)
     assert g.next_chunk() is .None
     assert g.join() is .Some(0) && g.join() is .Some(1)

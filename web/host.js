@@ -1,5 +1,5 @@
 // The page: loads the module, runs 20 ticks a second, draws in between, saves.
-import { open } from './wasm.js'
+import { open, LAND } from './wasm.js'
 import { createRenderer } from './gl.js'
 import { createStream } from './stream.js'
 import { createInput } from './input.js'
@@ -110,30 +110,31 @@ async function visit(world) {
     url: new URL('api/play', location.href.replace(/^http/, 'ws').split('#')[0]).href, hello: { v, world, key, name: settings.name },
     onDown: (why) => { $('line').textContent = why; $('line').hidden = false }, onEnd: (why) => fail(Error(why)),
   })
-  const seed = await new Promise((ok) => net.peek(ok))
+  const { seed, land } = await new Promise((ok) => net.peek(ok))
   remember('bloodcraft-shared', JSON.stringify([{ world, seed, at: Date.now() }, ...shared().filter(x => x.world !== world)].slice(0, 20)))
-  await play(seed, net, { world, key })
+  await play(seed, net, { world, key }, land)
 }
 
-async function play(seed, net, me) {
+async function play(seed, net, me, land) {
+  const was = net ? null : await store?.world(seed), player = was?.player
+  land ??= was?.land ?? LAND
   const module = await WebAssembly.compileStreaming(fetch('game.wasm')), w = open(module), e = w.e
   const px = w.alloc(160 * 1024), count = e.bc_paint(px, 160 * 256), itemPtr = w.alloc(640)
   e.bc_items(itemPtr, 160)
   const tiles = w.view('u8', px, count * 1024).slice(), items = w.view('u32', itemPtr, 160).slice()
   const canvas = $('gl'), renderer = createRenderer(canvas, tiles, count)
-  const h = e.bc_init(seed, radius)
+  const h = e.bc_init(seed, land, radius)
   const view = w.alloc(96), hud = w.alloc(HUD * 4), boxes = w.alloc(BOXES * 64), events = w.alloc(1024)
   const saveBuf = w.alloc(SAVE * 4), cellBuf = w.alloc(32768), encBuf = w.alloc(ENCODED), at = w.alloc(8)
 
   let input
-  const player = net ? null : await store?.player(seed)
   if (player) {
     w.view('u32', saveBuf, player.words.length).set(player.words)
     if (!e.bc_load(h, saveBuf, player.words.length)) throw Error('The saved player is unreadable. It was left as it is.')
   }
   const act = net ? net.act : (kind, a, b) => { if (!stopped) try { e.bc_act(h, kind, a, b) } catch (err) { fail(w.trap(err)) } }
   const ui = createUi({ tiles, items, act })
-  const stream = createStream({ w, h, module, seed, renderer, load: async (cx, cz, r) => net ? r === 2 ? net.want(cx, cz) : null : await store?.chunk(seed, cx, cz) ?? null, onError: fail })
+  const stream = createStream({ w, h, module, seed, land, renderer, load: async (cx, cz, r) => net ? r === 2 ? net.want(cx, cz) : null : await store?.chunk(seed, cx, cz) ?? null, onError: fail })
 
   let names = [], seq = 0
   const spot = w.alloc(40), alone = {
@@ -176,7 +177,7 @@ async function play(seed, net, me) {
       const r = await fetch('api/file', { method: 'POST', body: JSON.stringify(me) })
       if (!r.ok) throw Error((await r.json().catch(() => ({}))).error ?? 'the server did not answer')
       const { words, chunks } = gather(await r.arrayBuffer()), { yaw, pitch, selected } = input.state
-      await download({ seed, saved: Date.now(), player: { words, yaw, pitch, selected }, chunks })
+      await download({ seed, land, saved: Date.now(), player: { words, yaw, pitch, selected }, chunks })
       $('saved').textContent = 'Saved. Load the file from the start menu to play a copy alone.'
     } catch (err) { $('saved').textContent = `The file could not be made: ${err.message}` }
     $('keep').disabled = false
@@ -250,7 +251,7 @@ async function play(seed, net, me) {
     } catch (err) { return fail(w.trap(err)) }
     perf.saveMs = performance.now() - t0
     const { yaw, pitch, selected } = input.state
-    try { await store.commit(seed, { words, yaw, pitch, selected }); perf.saves++; $('saved').textContent = `Saved at ${new Date().toLocaleTimeString()}` }
+    try { await store.commit(seed, land, { words, yaw, pitch, selected }); perf.saves++; $('saved').textContent = `Saved at ${new Date().toLocaleTimeString()}` }
     catch (err) { console.warn('save failed:', err); $('saved').textContent = `Save failed: ${err.message}` }
   }
   setInterval(() => { if (!paused) save() }, 10000)
