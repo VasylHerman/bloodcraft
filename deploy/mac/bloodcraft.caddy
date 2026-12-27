@@ -1,0 +1,16 @@
+# BloodCraft: static files, public through the Cloudflare Tunnel.
+http://mineblood.prettysolution.com:8782 {
+	bind 127.0.0.1
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		# file names do not change between releases
+		Cache-Control "private, no-cache"
+		-Server
+	}
+	root * {$HOME}/.local/share/bloodcraft/web
+	file_server
+}
