@@ -146,8 +146,8 @@ async function play(seed) {
       open_ += (Math.min(1, v[6] / 7) - open_) * Math.min(1, dt / 300)
       wide += (v[7] - wide) * Math.min(1, dt / 100)
       const lit = day * open_, a = v[4] * Math.PI * 2
-      const sky = wet ? mix([0.01, 0.02, 0.06], [0.08, 0.2, 0.45], lit) : mix([0.012, 0.016, 0.035], [0.72, 0.84, 1], lit)
-      const zenith = wet ? sky : mix([0.004, 0.006, 0.02], [0.36, 0.58, 0.95], lit)
+      const sky = wet ? mix([0.01, 0.02, 0.06], [0.08, 0.2, 0.45], lit) : mix([0.09, 0.12, 0.22], [0.72, 0.84, 1], lit)
+      const zenith = wet ? sky : mix([0.04, 0.055, 0.13], [0.36, 0.58, 0.95], lit)
       renderer.resize(Math.min(devicePixelRatio, 2))
       renderer.draw({
         eye: [v[0], v[1], v[2]], yaw: s.yaw, pitch: s.pitch, fov: (settings.fov + wide * 7) * Math.PI / 180, far: wet ? 28 : radius * 16,

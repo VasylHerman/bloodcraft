@@ -2,7 +2,7 @@
 const FRAME = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray;
 uniform mat4 u_vp; uniform float u_dark, u_fog, u_time; uniform vec3 u_sky;
-float bright(float sky, float blk) { return 0.05 + 0.95 * pow(0.8, 15.0 - max(sky - u_dark, blk)); }`
+float bright(float sky, float blk) { return 0.24 + 0.76 * pow(0.87, 15.0 - max(sky - u_dark, blk)); }`
 
 const SECTION_VS = `${FRAME}
 layout(location=0) in uvec2 a; uniform vec3 u_origin; uniform bool u_water;
