@@ -2,7 +2,7 @@
 const FILTER = [1400, 420, 750, 2600, 4200, 3200] // stone earth wood sand glass leaves
 
 export function createAudio() {
-  let ctx = null, out = null, noise = null, volume = 0.6
+  let ctx = null, out = null, dest = null, noise = null, volume = 0.6
   const start = () => {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return }
     if (!globalThis.AudioContext) return
@@ -13,7 +13,7 @@ export function createAudio() {
   const envelope = (vol, time, len) => {
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, time)
     g.gain.linearRampToValueAtTime(vol, time + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, time + len)
-    g.connect(out); return g
+    g.connect(dest); return g
   }
   const hiss = (vol, len, freq, q = 1, delay = 0, type = 'bandpass') => {
     const t = ctx.currentTime + delay, s = ctx.createBufferSource(), f = ctx.createBiquadFilter()
@@ -32,7 +32,11 @@ export function createAudio() {
     4: (v, m) => hiss(v * 0.22, 0.08, FILTER[m] * 0.7),
     5: (v) => { tone(v * 0.5, 0.18, 330, 130, 'square'); hiss(v * 0.3, 0.1, 700) },
     6: (v) => { tone(v * 0.25, 0.12, 190, 260, 'sawtooth'); tone(v * 0.25, 0.16, 250, 150, 'sawtooth', 0.13) },
-    7: (v) => { tone(v * 0.35, 0.7, 95, 62, 'sawtooth'); hiss(v * 0.15, 0.6, 300, 3) },
+    // mostly 200 to 900 Hz, for small speakers
+    7: (v, hit) => {
+      const n = hit ? 0.3 : 0.9, f = hit ? 260 : 190
+      tone(v * 0.4, n, f, f * 0.6, 'sawtooth'); tone(v * 0.3, n, f * 1.52, f * 0.86, 'square'); hiss(v * 0.7, n, 620, 4)
+    },
     8: (v) => hiss(v * 0.5, 0.08, 1100, 3),
     9: (v) => tone(v * 0.25, 0.09, 620, 1250),
     10: (v) => hiss(v * 0.6, 0.45, 900, 0.6, 0, 'lowpass'),
@@ -42,7 +46,11 @@ export function createAudio() {
   return {
     start,
     setVolume: (v) => { volume = v; if (out) out.gain.value = v },
-    play: (word) => { if (ctx?.state === 'running' && volume > 0) play[word & 255]?.((word >>> 16 & 255) / 255, word >> 8 & 255) },
+    play: (word) => {
+      if (ctx?.state !== 'running' || volume <= 0) return
+      dest = ctx.createStereoPanner(); dest.pan.value = ((word >>> 24) - 128) / 127 * 0.8; dest.connect(out)
+      play[word & 255]?.((word >>> 16 & 255) / 255, word >> 8 & 255)
+    },
     state: () => ctx?.state ?? 'off',
   }
 }

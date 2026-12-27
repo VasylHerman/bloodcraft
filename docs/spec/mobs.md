@@ -14,5 +14,8 @@
 | Critical | x1.5 while falling | recalled | - |
 | Knockback | 0.4 away, up to 0.4 up | recalled | - |
 | Immunity | 10 ticks after a hit | recalled | - |
+| Zombie groan | when it starts chasing within 18 blocks, then every 3-5 s; heard to 24 blocks | guess | zombies are heard coming |
+| Mob steps | one per 1.6 blocks walked, heard to 16 blocks | guess | zombies are heard coming |
+| Direction | sounds pan left and right of the view | guess | sounds pan |
 
 Gaps: mobs and dropped items are not saved.

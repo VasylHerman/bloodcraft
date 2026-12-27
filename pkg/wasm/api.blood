@@ -125,7 +125,7 @@ pub fn bc_frame(h: u64, t: f64, mut view: [f64], mut hud: [u32], mut boxes: [f32
     g.boxes(t, mesh.art.icon, mut boxes).to_u32()
 }
 
-/// Take pending sounds, `kind | arg << 8 | volume << 16`.
+/// Take pending sounds, `kind | arg << 8 | volume << 16 | pan << 24`.
 @export("bc_events")
 pub fn bc_events(h: u64, mut out: [u32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }

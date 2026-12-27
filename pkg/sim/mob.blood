@@ -26,6 +26,8 @@ pub struct Mob {
     path: Path = Path {}
     think: u32 = 0
     cooldown: u32 = 0
+    groan: u32 = 0
+    stride: f64 = 0.0
 }
 
 pub fn Mob.new(kind: u8, pos: Vec3) -> Mob {
@@ -130,6 +132,7 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     if m.cooldown > 0 { m.cooldown -= 1 }
     if m.panic > 0 { m.panic -= 1 }
     if m.think > 0 { m.think -= 1 }
+    if m.groan > 0 { m.groan -= 1 }
     if m.dying > 0 { m.dying += 1 }
     let p = m.body.pos
     let q = g.body.pos
@@ -174,9 +177,19 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     let moved = (mx * mx + mz * mz).sqrt()
     m.pace = m.pace * 0.6 + std.f64.min(moved * 4.0, 1.0) * 0.4
     m.phase += moved * 3.2
+    if m.body.on_ground { m.stride += moved }
+    let step = m.stride > 1.6
+    if step { m.stride = 0.0 }
+    let spotted = chase && near < 18.0 && m.groan == 0 && m.dying == 0
+    if spotted { m.groan = 60 + g.rng.below(41) }
     g.mobs[i] = m
 
     if m.dying > 0 { return }
+    if step {
+        let under = g.grid.get(cell_of(m.body.pos.x), cell_of(m.body.pos.y - 0.1), cell_of(m.body.pos.z))
+        if under != core.block.AIR { g.sound(SND_STEP, material(under), m.body.pos) }
+    }
+    if spotted { g.sound(SND_ZOMBIE, 0, p) }
     if m.kind == ZOMBIE {
         if chase && near < 1.3 && q.y < p.y + 2.0 && p.y < q.y + 2.0 && m.cooldown == 0 {
             g.mobs[i].cooldown = 20
@@ -185,5 +198,5 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
         let c = feet(p)
         if g.time % 20 == 0 && darkness(g.time) < 4.0 && !m.body.in_water && g.grid.light_at(c.x, c.y + 1, c.z) >> 4 == 15 { g.damage_mob(i, 1.0) }
     }
-    if g.rng.below(400) == 0 { g.sound(if m.kind == PIG { SND_PIG } else { SND_ZOMBIE }, 0, p) }
+    if !chase && g.rng.below(400) == 0 { g.sound(if m.kind == PIG { SND_PIG } else { SND_ZOMBIE }, 0, p) }
 }

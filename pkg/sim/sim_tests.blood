@@ -417,3 +417,33 @@ test "same inputs give the same game" {
     }
     assert a.body.pos == b.body.pos && a.mobs.len() == b.mobs.len() && a.rng == b.rng
 }
+
+test "zombies are heard coming" {
+    let g = arena()
+    g.time = 18000
+    g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 39.5, y: 11.0, z: 24.5 }))
+    g.events.clear()
+    g.tick()
+    assert g.events.len() == 1 && g.events[0] & 255 == SND_ZOMBIE
+    while g.health == 20.0 && g.time < 18400 { g.tick() }
+    let groans: u32 = 0
+    let steps: u32 = 0
+    for e in g.events {
+        if e & 255 == SND_ZOMBIE { groans += 1 }
+        if e & 255 == SND_STEP { steps += 1 }
+    }
+    assert g.health < 20.0 && groans >= 2 && steps >= 5
+}
+
+test "sounds pan left and right of the view" {
+    let g = arena()
+    g.events.clear()
+    let east = Vec3 { x: 30.5, y: 11.0, z: 24.5 }
+    for yaw in [0.0f64, std.f64.PI, std.f64.PI / 2.0] {
+        g.yaw = yaw
+        g.sound(SND_STEP, 0, east)
+    }
+    // looking north, south, west
+    assert g.events[0] >> 24 == 255 && g.events[1] >> 24 <= 1
+    assert g.events[2] >> 24 >= 127 && g.events[2] >> 24 <= 128
+}

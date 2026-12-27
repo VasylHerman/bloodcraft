@@ -12,7 +12,7 @@ pub const SPRINT: u32 = 64
 pub const ATTACK: u32 = 128
 pub const USE: u32 = 256
 
-/// Sound events: `kind | arg << 8 | volume << 16`.
+/// Sound events: `kind | arg << 8 | volume << 16 | pan << 24`, pan 128 is ahead.
 pub const SND_DIG: u32 = 1
 pub const SND_BREAK: u32 = 2
 pub const SND_PLACE: u32 = 3
@@ -140,8 +140,11 @@ pub fn darkness(time: u64) -> f64 {
 pub fn Game.sound(mut g: Game, kind: u32, arg: u32, at: Vec3) {
     let e = g.body.pos
     let d = ((at.x - e.x) * (at.x - e.x) + (at.y - e.y) * (at.y - e.y) + (at.z - e.z) * (at.z - e.z)).sqrt()
-    if d > 16.0 || g.events.len() >= 256 { return }
-    g.events.push(kind | (arg << 8) | (((1.0 - d / 16.0) * 255.0).to_u32() << 16))
+    let range: f64 = if kind == SND_ZOMBIE { 24.0 } else { 16.0 }
+    if d > range || g.events.len() >= 256 { return }
+    let side = ((at.x - e.x) * g.yaw.cos() - (at.z - e.z) * g.yaw.sin()) / std.f64.max(d, 1.0)
+    let pan = (128.0 + std.f64.clamp(side, -1.0, 1.0) * 127.0).to_u32()
+    g.events.push(kind | (arg << 8) | (((1.0 - d / range) * 255.0).to_u32() << 16) | (pan << 24))
 }
 
 /// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
