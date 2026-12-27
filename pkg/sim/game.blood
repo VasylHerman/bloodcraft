@@ -161,7 +161,7 @@ pub fn Game.sound(mut g: Game, kind: u32, arg: u32, at: Vec3) {
 
 /// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
 pub fn material(b: u8) -> u32 {
-    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH { return 2 }
+    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH || core.block.is_wall_torch(b) { return 2 }
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
     if core.block.is_opaque(b) && b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS { return 0 }

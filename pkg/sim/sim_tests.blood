@@ -172,6 +172,45 @@ test "sand falls and torches need support" {
     assert g.grid.get(20, 12, 20) == core.block.AIR && g.drops.len() == 1
 }
 
+test "torches hang on walls" {
+    for (yaw, dir) in [(0.0f64, 2u64), (std.f64.PI, 3), (std.f64.PI / 2.0, 0), (-std.f64.PI / 2.0, 1)] {
+        let g = arena()
+        let (dx, dz) = DIRS[dir]
+        put_block(mut g, 24 + dx * 2, 12, 24 + dz * 2, core.block.STONE)
+        g.slots[0] = core.item.Stack { id: core.block.TORCH, n: 2 }
+        g.yaw = yaw
+        g.pressed = USE
+        g.tick()
+        assert g.grid.get(24 + dx, 12, 24 + dz) == core.block.WALL_TORCH + dir.to_u8()
+        assert g.slots[0].n == 1 && g.grid.light_at(24, 12, 24) & 15 == 13
+        // losing the floor does not matter, losing the wall does
+        put_block(mut g, 24 + dx, 10, 24 + dz, core.block.AIR)
+        run(mut g, 5)
+        assert g.drops.len() == 0
+        g.slots[0] = core.item.Stack {}
+        g.body.pos = Vec3 { x: 24.5 - dx.to_f64() * 6.0, y: 11.0, z: 24.5 - dz.to_f64() * 6.0 }
+        put_block(mut g, 24 + dx * 2, 12, 24 + dz * 2, core.block.AIR)
+        run(mut g, 3)
+        assert g.grid.get(24 + dx, 12, 24 + dz) == core.block.AIR
+        assert g.drops.len() == 1 && g.drops[0].s.id == core.block.TORCH
+    }
+}
+
+test "torches stand on floors and refuse ceilings" {
+    let g = arena()
+    g.slots[0] = core.item.Stack { id: core.block.TORCH, n: 2 }
+    put_block(mut g, 24, 14, 24, core.block.STONE)
+    g.pitch = 1.5
+    g.pressed = USE
+    g.tick()
+    assert g.slots[0].n == 2 && g.grid.get(24, 13, 24) == core.block.AIR
+    g.pitch = -0.9
+    g.pressed = USE
+    g.use_wait = 0
+    g.tick()
+    assert g.slots[0].n == 1 && count_blocks(g, core.block.TORCH) == 1
+}
+
 test "water spreads 7 blocks, one step per 5 ticks, and drains" {
     let g = arena()
     put_block(mut g, 20, 11, 20, core.block.WATER)

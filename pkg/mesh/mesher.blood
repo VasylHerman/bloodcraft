@@ -118,7 +118,7 @@ priv fn cubes(blocks: [u8], light: [u8], mut solid: [u32], mut n: Counts) {
                     let i = 343 + s * ds + u * du + v * dv
                     let b = blocks[at(i)]
                     let fl = core.block.flags(b)
-                    if b == core.block.AIR || fl & (core.block.FLUID | core.block.CROSS) != 0 || b == core.block.TORCH || core.block.is_bed(b) { continue }
+                    if b == core.block.AIR || fl & (core.block.FLUID | core.block.CROSS) != 0 || core.block.is_model(b) { continue }
                     let f = i + dn
                     if !visible(b, blocks[at(f)]) { continue }
                     let tex = core.block.texture(b, face)
@@ -275,6 +275,32 @@ priv fn torch(l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, ca
     }
 }
 
+/// A stick against the wall on side `dir`; the hidden face is left out.
+priv fn wall_torch(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
+    let c = flat_light(l)
+    let dir = b - core.block.WALL_TORCH
+    let (x0, z0) = match dir {
+        0 => (x, z + 7),
+        1 => (x + 14, z + 7),
+        2 => (x + 7, z),
+        _ => (x + 7, z + 14),
+    }
+    let hidden: u32 = if dir < 2 { dir.to_u32() } else { dir.to_u32() + 2 }
+    for face in 0..6u32 {
+        if face == hidden { continue }
+        let p = match face {
+            0 => rect(0, x0, y + 4, z0, y + 14, z0 + 2),
+            1 => rect(1, x0 + 2, y + 4, z0, y + 14, z0 + 2),
+            2 => rect(2, y + 4, x0, z0, x0 + 2, z0 + 2),
+            3 => rect(3, y + 14, x0, z0, x0 + 2, z0 + 2),
+            4 => rect(4, z0, x0, y + 4, x0 + 2, y + 14),
+            _ => rect(5, z0 + 2, x0, y + 4, x0 + 2, y + 14),
+        }
+        let q = slot(mut n, true, cap)
+        emit(mut solid, q, face, core.block.texture(b, face), p, [c, c, c, c])
+    }
+}
+
 /// A full-width box 9 high.
 priv fn bed(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
     let c = flat_light(l)
@@ -311,6 +337,8 @@ pub fn section(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32]) ->
                     fluid(blocks, light, i, px, py, pz, mut water, mut n)
                 } else if b == core.block.TORCH {
                     torch(light[at(i)], px, py, pz, mut solid, mut n, cap)
+                } else if core.block.is_wall_torch(b) {
+                    wall_torch(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.is_bed(b) {
                     bed(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.flags(b) & core.block.CROSS != 0 {

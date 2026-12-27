@@ -207,6 +207,7 @@ pub fn harvests(b: u8, item: u8) -> bool {
 /// What a block leaves behind; 0 for nothing.
 pub fn yields(b: u8, roll: u32) -> u8 {
     if core.block.is_bed(b) { return core.block.BED }
+    if core.block.is_wall_torch(b) { return core.block.TORCH }
     match b {
         1 => core.block.COBBLE,
         2 | 32 => core.block.DIRT,
@@ -392,10 +393,11 @@ priv fn Game.use_item(mut g: Game) {
     g.slots[g.selected] = if s.n == 0 { core.item.Stack {} } else { s }
 }
 
-priv fn Game.place(mut g: Game, h: Hit, over: u8, id: u8) -> bool {
+priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
     let x = h.x
     let y = h.y
     let z = h.z
+    let id = item
     if !core.block.is_replaceable(over) {
         match h.face {
             0 => x -= 1,
@@ -408,6 +410,13 @@ priv fn Game.place(mut g: Game, h: Hit, over: u8, id: u8) -> bool {
     }
     if y < 0 || y >= world.H || !core.block.is_replaceable(g.grid.get(x, y, z)) { return false }
     if id == core.block.BED { return g.place_bed(x, y, z) }
+    if id == core.block.TORCH && !core.block.is_replaceable(over) {
+        if h.face == 2 { return false }
+        if h.face != 3 {
+            let dir: u8 = if h.face < 2 { 1 - h.face.to_u8() } else { 7 - h.face.to_u8() }
+            if supported(g.grid, core.block.WALL_TORCH + dir, x, y, z) { id = core.block.WALL_TORCH + dir }
+        }
+    }
     if core.block.needs_support(id) && !supported(g.grid, id, x, y, z) { return false }
     if core.block.is_solid(id) {
         let c = Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 }
