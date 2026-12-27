@@ -1,5 +1,6 @@
 // The multiplayer server: links to worlds over HTTP, play over websockets, 20 ticks a second.
 import { World } from './world.mjs'
+import { tidy } from '../web/commands.js'
 import { memoryStore, postgresStore } from './store.mjs'
 
 const env = process.env, TICK = 50, SAVE_MS = Number(env.SAVE_MS ?? 10000)
@@ -99,6 +100,13 @@ const server = Bun.serve({
       p.tokens = Math.min(p.tokens + (t - p.since) * MAX.rate / 1000, MAX.burst); p.since = t
       if (--p.tokens < 0) return p.close(4004, 'Your browser sent too much.')
       if (typeof m === 'string') {
+        if (p.world) {
+          let text = ''; try { const o = JSON.parse(m); if (o.t === 'chat') text = tidy(o.text) } catch { /* nothing to say */ }
+          if (!text) return
+          p.talk = Math.min((p.talk ?? 5) + (t - (p.talked ?? t)) / 500, 5); p.talked = t
+          if (p.talk < 1) return p.send(JSON.stringify({ t: 'chat', text: 'Too fast. Wait a moment.' }))
+          p.talk--; return p.world.guard(() => p.world.chat(p, text))
+        }
         if (p.entering) return p.close(4000, 'This page is out of date. Reload it.')
         p.entering = true
         let hello = null; try { hello = JSON.parse(m) } catch { /* refused in enter */ }

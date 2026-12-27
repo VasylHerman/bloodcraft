@@ -7,6 +7,8 @@ import { createAudio } from './audio.js'
 import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 import { createNet } from './net.js'
+import { createChat } from './chat.js'
+import { run, tidy } from './commands.js'
 import { pack, unpack, gather } from './backup.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
@@ -134,6 +136,21 @@ async function play(seed, net, me) {
   const stream = createStream({ w, h, module, seed, renderer, load: async (cx, cz, r) => net ? r === 2 ? net.want(cx, cz) : null : await store?.chunk(seed, cx, cz) ?? null, onError: fail })
 
   let names = [], seq = 0
+  const spot = w.alloc(40), alone = {
+    seed, names: ['You'], me: 0, order: (kind, who, id, n, x, y, z) => e.bc_order(h, kind, who, id, n, x, y, z),
+    where: (i) => { e.bc_where(h, i, spot, 5); return [...w.view('f64', spot, 5)] },
+  }
+  const chat = createChat({
+    names: () => net ? names : alone.names,
+    send(line) {
+      const text = tidy(line)
+      if (stopped || !text) return
+      if (net) { if (!net.chat(text)) chat.add('Not sent: there is no connection.'); return }
+      if (text[0] !== '/') return chat.add(`<You> ${text}`)
+      try { const r = run(text, alone); chat.add(r.say ? `<You> ${r.say}` : r.text) } catch (err) { fail(w.trap(err)) }
+    },
+    onClose() { if (active()) lock() },
+  })
   if (net) {
     const words = w.alloc(32768 * 4)
     net.start({
@@ -146,6 +163,7 @@ async function play(seed, net, me) {
         if (stopped) return
         try { w.view('u32', words, d.length).set(d); if (!e.bc_apply(h, words, d.length)) throw Error('The server sent something unreadable.') } catch (err) { fail(w.trap(err)) }
       },
+      chat: (text) => chat.add(text),
       names(list) { names = list; $('saved').textContent = `${list.filter(Boolean).length} of 4 players here. The world goes on while this menu is open.` },
     })
     $('link').hidden = false; $('quit').textContent = 'Leave'
@@ -176,15 +194,16 @@ async function play(seed, net, me) {
 
   let paused = true, screen = 0, dead = 0
   const touch = matchMedia('(pointer: coarse)').matches || q.has('touch')
-  const active = () => !paused && !screen && !dead && !stopped
+  const active = () => !paused && !screen && !dead && !stopped && !chat.typing()
   const lock = () => { if (!touch) canvas.requestPointerLock()?.catch?.(() => {}) }
-  const pause = () => { if (paused || stopped) return; paused = true; input.release(); $('menu').hidden = false; document.exitPointerLock?.(); save() }
+  const pause = () => { if (paused || stopped) return; chat.close(); paused = true; input.release(); $('menu').hidden = false; document.exitPointerLock?.(); save() }
   const resume = () => { paused = false; $('menu').hidden = true; audio.start(); if (!screen && !dead) lock() }
   input = createInput({
     canvas, touch: $('touch'), settings, active,
     on: (k) => {
       if (stopped || dead) return false
       if (k === 'Throw' || k === 'ThrowAll') act(4, k === 'Throw' ? 0 : 1, 0)
+      else if (k === 'Chat' || k === 'Command') { input.release(); chat.open(k === 'Chat' ? '' : '/') }
       else if (screen) act(2, 0, 0)
       else if (k === 'Escape') paused ? resume() : pause()
       else if (!paused) act(1, 0, 0)
@@ -197,6 +216,7 @@ async function play(seed, net, me) {
   $('quit').onclick = async () => { net?.close(); await save(); location.href = location.pathname }
   $('t-bag').onclick = () => { if (active()) act(1, 0, 0) }
   $('t-menu').onclick = pause
+  $('t-chat').onclick = () => { if (active()) { input.release(); chat.open() } }
   $('full').hidden = !document.fullscreenEnabled // iPhone has none
   $('full').onclick = async () => {
     if (document.fullscreenElement) return document.exitFullscreen()
@@ -208,7 +228,7 @@ async function play(seed, net, me) {
   document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen' })
   canvas.addEventListener('click', () => { if (active() && !document.pointerLockElement) lock() })
   ui.bar.addEventListener('pointerdown', (ev) => { const s = ev.target.closest('[data-pick]'); if (s) input.state.selected = Number(s.dataset.pick) })
-  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && active()) pause() })
+  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) return; if (chat.typing()) chat.close(); else if (active()) pause() })
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); save() } })
   addEventListener('pagehide', () => save())
   $('resume').hidden = $('quit').hidden = $('hud').hidden = $('menu').hidden = false; $('touch').hidden = !touch
@@ -261,7 +281,7 @@ async function play(seed, net, me) {
       const v = w.view('f64', view, 12).slice(), u = w.view('u32', hud, HUD).slice()
       const was = screen || dead
       screen = u[4]; dead = u[5]
-      if (ui.show(u, v)) { input.release(); if (screen || dead) document.exitPointerLock?.(); else if (was && !paused) lock() }
+      if (ui.show(u, v)) { input.release(); chat.close(); if (screen || dead) document.exitPointerLock?.(); else if (was && !paused) lock() }
 
       const day = 1 - v[3] / 11, wet = v[5]
       open_ += (Math.min(1, v[6] / 7) - open_) * Math.min(1, dt / 300)

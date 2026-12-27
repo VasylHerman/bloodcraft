@@ -18,6 +18,7 @@ export function createInput({ canvas, touch, settings, active, on }) {
     if (e.target instanceof HTMLInputElement) return
     if (e.code === 'KeyE' || e.code === 'Escape') { if (!e.repeat && on(e.code)) e.preventDefault(); return }
     if (!active()) return
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && (e.code === 'KeyT' || e.key === '/')) { if (on(e.key === '/' ? 'Command' : 'Chat')) e.preventDefault(); return }
     const b = KEYS[e.code]
     if (b) {
       e.preventDefault(); if (e.repeat) return

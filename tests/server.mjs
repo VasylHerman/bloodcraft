@@ -28,6 +28,16 @@ try {
   const c = await join(s, world, { name: 'Cy' })
   await until('late copy', () => c.block(x, floor, zz) === 0)
 
+  // talking and commands
+  const heard = (g, what) => until(`chat ${what}`, () => g.chat.some(x => typeof what === 'string' ? x === what : what.test(x)))
+  await heard(a, 'Cy joined.'); a.net.chat('hi\u202e <b>there</b>'); await heard(b, '<Ann Lee> hi <b>there</b>'); await heard(a, '<Ann Lee> hi <b>there</b>')
+  b.net.chat('/time set night'); await heard(b, 'The time is now 13000.'); await heard(a, '[Bo: The time is now 13000.]')
+  a.net.chat('/give ann lee diamond 5'); await heard(a, 'Gave 5 × Diamond to Ann Lee.'); await until('diamonds', () => [...Array(36).keys()].some(i => a.slot(i).id === 68 && a.slot(i).n === 5))
+  await sleep(1500); c.net.chat('/tp cy bo'); await heard(c, /^Moved Cy to/); await until('beside Bo', () => Math.hypot(...c.eye().map((v, i) => v - b.eye()[i])) < 0.6)
+  c.net.chat('/nonsense'); await heard(c, /no command \/nonsense/); c.net.chat('/give bo zzz'); await heard(c, /no item called zzz/); c.net.chat('/constructor'); await heard(c, /no command \/constructor/)
+  b.net.chat('/time set day'); a.net.chat('/kill cy'); await heard(b, 'Cy died.'); c.net.act(3, 0, 0); await until('up again', () => c.hud()[5] === 0)
+  for (let i = 0; i < 12; i++) b.net.chat(`spam ${i}`); await heard(b, /Too fast/); assert.ok(a.chat.filter(x => /spam/.test(x)).length < 9)
+
   // the whole world as one player's own
   const file = (world, key) => fetch(`${s.url}/api/file`, { method: 'POST', body: JSON.stringify({ world, key }) })
   assert.equal((await file(world, newKey())).status, 403); assert.equal((await file('A'.repeat(22), a.key)).status, 403); assert.equal((await fetch(`${s.url}/api/file`, { method: 'POST', body: 'x' })).status, 400)

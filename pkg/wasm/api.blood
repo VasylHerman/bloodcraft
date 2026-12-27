@@ -114,6 +114,30 @@ priv fn act(mut g: sim.Game, kind: u32, a: u32, b: u32) {
     }
 }
 
+/// A chat command for player `who`, see `Game.order`. -1 if it cannot be done.
+@export("bc_order")
+pub fn bc_order(h: u64, kind: u32, who: u32, id: u32, n: u32, x: f64, y: f64, z: f64) -> i32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return -1 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.order(kind, who.to_u64(), id, n, sim.Vec3 { x, y, z })
+}
+
+/// Position of player `i`, whether they are dead, and the time of day. False if they are not here.
+@export("bc_where")
+pub fn bc_where(h: u64, i: u32, mut out: [f64]) -> bool {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return false }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let k = i.to_u64()
+    if k >= g.players.len() || !g.is_here(k) { return false }
+    let p = g.body_of(k).pos
+    out[0] = p.x
+    out[1] = p.y
+    out[2] = p.z
+    out[3] = if g.is_dead(k) { 1.0 } else { 0.0 }
+    out[4] = (g.time % sim.DAY).to_f64()
+    true
+}
+
 /// Snapshot for one frame, `t` of the way into the tick. Returns the number of boxes.
 @export("bc_frame")
 pub fn bc_frame(h: u64, t: f64, mut view: [f64], mut hud: [u32], mut boxes: [f32]) -> u32 {

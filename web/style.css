@@ -39,5 +39,9 @@ fieldset{border:1px solid #4a4c55;border-radius:6px;margin:10px 0}fieldset label
 #touch{position:fixed;inset:0;pointer-events:none}#touch>*{position:absolute;pointer-events:auto;touch-action:none}#touch button{background:rgb(255 255 255/.2);touch-action:none}
 #stick{left:24px;bottom:90px;width:130px;height:130px;border-radius:50%;background:rgb(255 255 255/.14)}#stick i{position:absolute;inset:35%;border-radius:50%;background:rgb(255 255 255/.45)}
 #acts{right:16px;bottom:90px;display:grid;grid-template-columns:74px 74px;gap:10px}#acts button{height:62px}#acts .on{background:rgb(255 255 255/.5)}#tools{right:12px;top:12px;display:flex;gap:8px}
+#chat{position:fixed;left:10px;bottom:120px;width:min(480px,calc(100vw - 20px));pointer-events:none;text-shadow:0 1px 2px #000}#chat>div{max-height:32vh;overflow:hidden}
+#chat>div div{width:fit-content;max-width:100%;padding:1px 7px;background:rgb(0 0 0/.42);overflow-wrap:anywhere;transition:opacity .6s}#chat .old{opacity:0}#chat.on{z-index:1;pointer-events:auto}#chat.on>div{overflow:auto;touch-action:pan-y}#chat.on .old{opacity:1}
+#chat input{width:100%;margin-top:4px;padding:7px;font:inherit;font-size:16px;color:#fff;background:rgb(0 0 0/.7);border:1px solid #666;border-radius:4px;user-select:text;-webkit-user-select:text}
+@media(pointer:coarse){#chat{top:60px;bottom:auto;max-width:60vw}#chat.on{top:8px;display:flex;flex-direction:column-reverse;gap:4px}}
 @media(max-width:440px){:root{--s:36px}#panel{padding:8px}}
 @media(max-height:430px){#panel{--s:33px;padding:8px 14px}#panel h2,.grid{margin-bottom:6px}}

@@ -1,0 +1,38 @@
+namespace sim
+
+priv fn say(mut g: Game, kind: u32, id: u32, n: u32) -> i32 { g.order(kind, 0, id, n, Vec3 { x: 30.5, y: 11.0, z: 30.5 }) }
+
+test "orders obey the rules" {
+    let g = arena()
+    g.time = 24000 * 3 + 20000
+    assert say(mut g, ORDER_TIME, 0, 1000) == 1000 && g.time == 24000 * 4 + 1000
+    assert say(mut g, ORDER_TIME, 0, 24000) == -1 && say(mut g, ORDER_ADD_TIME, 0, 500) == 1500
+    // things
+    let i = core.item.IRON.to_u32()
+    assert say(mut g, ORDER_GIVE, i, 130) == 130 && g.me.slots[0].n == 64 && g.me.slots[2].n == 2
+    for bad in [0u32, 128, 160, 119, 255, 322] { assert say(mut g, ORDER_GIVE, bad, 1) == -1 }
+    assert say(mut g, ORDER_GIVE, i, 0) == -1 && say(mut g, ORDER_GIVE, i, 6401) == -1 && say(mut g, ORDER_GIVE, core.item.TOOL.to_u32(), 37) == -1
+    g.drops.clear()
+    assert say(mut g, ORDER_GIVE, i, 6400) == 6400
+    let n: u32 = 0
+    for k in 0..36u64 { n += g.me.slots[k].n.to_u32() }
+    for d in g.drops { n += d.s.n.to_u32() }
+    assert n == 6530
+    assert say(mut g, ORDER_CLEAR, 0, 0) == 36 * 64 && g.me.slots[5].n == 0
+    // mobs
+    g.mobs.clear()
+    assert say(mut g, ORDER_SUMMON, FRIEND.to_u32(), 0) == -1 && say(mut g, ORDER_SUMMON, 7, 0) == -1
+    for k in [PIG, PIG, ZOMBIE, SPIDER] { assert say(mut g, ORDER_SUMMON, k.to_u32(), 0) == 1 }
+    g.mobs[0].kept = true
+    assert say(mut g, ORDER_KILL_MOBS, ALL_NIGHT, 0) == 2 && say(mut g, ORDER_KILL_MOBS, PIG.to_u32(), 0) == 1 && g.mobs[0].dying == 0
+    assert g.order(ORDER_SUMMON, 0, 0, 0, Vec3 { x: 30.5, y: 5.0, z: 30.5 }) == -1 && g.order(ORDER_SUMMON, 0, 0, 0, Vec3 { x: 9000.0, y: 50.0, z: 0.0 }) == -1
+    // the player
+    g.me.fall = 50.0
+    assert say(mut g, ORDER_TP, 0, 0) == 1 && g.me.body.pos.x == 30.5 && g.me.fall == 0.0
+    for bad in [Vec3 { x: 40000000.0, y: 11.0, z: 0.0 }, Vec3 { x: 0.0, y: -5.0, z: 0.0 }, Vec3 { x: 0.0, y: 0.0 / 0.0, z: 0.0 }] { assert g.order(ORDER_TP, 0, 0, 0, bad) == -1 }
+    g.me.health = 3.0
+    assert say(mut g, ORDER_HEAL, 0, 0) == 1 && g.me.health == 20.0
+    assert say(mut g, ORDER_KILL, 0, 0) == 1 && g.me.dead
+    for kind in [ORDER_KILL, ORDER_TP, ORDER_HEAL] { assert say(mut g, kind, 0, 0) == -1 }
+    assert say(mut g, ORDER_GIVE, i, 1) == -1 && g.order(ORDER_HEAL, 3, 0, 0, Vec3 {}) == -1 && say(mut g, 77, 0, 0) == -1
+}

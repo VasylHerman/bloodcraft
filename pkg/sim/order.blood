@@ -1,0 +1,106 @@
+/// What chat commands do, as in docs/spec/chat.md. The text is read in web/commands.js.
+namespace sim
+
+pub const ORDER_TIME: u32 = 1
+pub const ORDER_ADD_TIME: u32 = 2
+pub const ORDER_GIVE: u32 = 3
+pub const ORDER_TP: u32 = 4
+pub const ORDER_KILL: u32 = 5
+pub const ORDER_KILL_MOBS: u32 = 6
+pub const ORDER_SUMMON: u32 = 7
+pub const ORDER_CLEAR: u32 = 8
+pub const ORDER_HEAL: u32 = 9
+/// For `ORDER_KILL_MOBS`: every night mob.
+pub const ALL_NIGHT: u32 = 255
+
+const MAX_GIVE: u32 = 6400
+
+/// Do one order for player `who`. Returns a count or the time of day, or -1 if it cannot be done.
+pub fn Game.order(mut g: Game, kind: u32, who: u64, id: u32, n: u32, at: Vec3) -> i32 {
+    if g.guest || who >= g.players.len() || !g.is_here(who) { return -1 }
+    g.focus(who)
+    match kind {
+        1 => {
+            if n.to_u64() >= DAY { return -1 }
+            g.time += (n.to_u64() + DAY - g.time % DAY) % DAY
+            n.to_i32()
+        }
+        2 => {
+            if n > 240000 { return -1 }
+            g.time += n.to_u64()
+            (g.time % DAY).to_i32()
+        }
+        3 => g.grant(id, n),
+        4 => {
+            if g.me.dead || !sane(at) || !(at.y >= 0.0 && at.y <= 300.0) || !(at.x.abs() < 29000000.0 && at.z.abs() < 29000000.0) { return -1 }
+            g.close_screen()
+            g.me.body.pos = at
+            g.me.body.vel = Vec3 {}
+            g.me.prev = at
+            g.me.fall = 0.0
+            g.me.sleep = 0
+            g.me.landing = false
+            1
+        }
+        5 => {
+            if g.me.dead { return -1 }
+            g.me.immune = 0
+            g.hurt(1000.0, .None)
+            1
+        }
+        6 => {
+            let done: i32 = 0
+            for i in 0..g.mobs.len() {
+                let m = g.mobs[i]
+                if m.kept || m.dying > 0 || !(if id == ALL_NIGHT { is_hostile(m.kind) } else { m.kind.to_u32() == id }) { continue }
+                g.mobs[i].dying = 1
+                done += 1
+            }
+            done
+        }
+        7 => g.summon(id, at),
+        8 => {
+            let done: i32 = 0
+            g.close_screen()
+            for i in 0..SLOTS {
+                if i >= GRID && i < WORN { continue }
+                done += g.me.slots[i].n.to_i32()
+                g.me.slots[i] = core.item.Stack {}
+            }
+            done
+        }
+        9 => {
+            if g.me.dead { return -1 }
+            g.me.health = 20.0
+            g.me.hunger = 20
+            g.me.saturation = 20.0
+            1
+        }
+        _ => -1,
+    }
+}
+
+priv fn Game.grant(mut g: Game, id: u32, n: u32) -> i32 {
+    if g.me.dead || id > 255 || !core.item.exists(id.to_u8()) || n == 0 || n > MAX_GIVE { return -1 }
+    let left = n
+    let most = core.item.max_stack(id.to_u8()).to_u32()
+    // single things do not stack, so only as many as there are slots
+    if most == 1 && left > 36 { return -1 }
+    while left > 0 {
+        let s = core.item.Stack { id: id.to_u8(), n: std.num.min(left, most).to_u8() }
+        left -= s.n.to_u32()
+        g.give(mut s, 0, 35)
+        g.drop_at(g.me.body.pos, Vec3 {}, s, 10)
+    }
+    g.sound(SND_PICKUP, 0, g.me.body.pos)
+    n.to_i32()
+}
+
+priv fn Game.summon(mut g: Game, id: u32, at: Vec3) -> i32 {
+    if id > CHICKEN.to_u32() || id == FRIEND.to_u32() || !sane(at) || g.mobs.len() >= MAX_MOBS { return -1 }
+    let m = Mob.new(id.to_u8(), at)
+    if !g.grid.is_loaded(cell_of(at.x) >> 4, cell_of(at.z) >> 4) || collides(g.grid, at, m.body.half, m.body.height) { return -1 }
+    m.id = g.number()
+    g.mobs.push(m)
+    1
+}

@@ -1,5 +1,6 @@
 // One shared world: a private wasm instance, its players, and what still has to reach the store.
 import { open } from '../web/wasm.js'
+import { run } from '../web/commands.js'
 
 export const RADIUS = 4, PLAYERS = 4
 const SAVE = 49152, ENCODED = 34825, STATE = 32768, PLAYER = 73, CHUNK = 32768
@@ -20,7 +21,7 @@ export class World {
   constructor(module, store, row, log) {
     const w = this.w = open(module), e = this.e = w.e
     Object.assign(this, { store, id: row.id, seed: row.seed, log, players: new Map(), changed: new Set(), staged: new Map(), known: new Map(), reading: new Set(), copies: new Set(), ticks: [], loads: [], saving: null, savedAt: Date.now(), failed: null, saveError: null })
-    this.at = w.alloc(8); this.cells = w.alloc(CHUNK); this.enc = w.alloc(ENCODED); this.saveBuf = w.alloc(SAVE * 4); this.state = w.alloc(STATE * 4)
+    this.at = w.alloc(8); this.cells = w.alloc(CHUNK); this.enc = w.alloc(ENCODED); this.saveBuf = w.alloc(SAVE * 4); this.state = w.alloc(STATE * 4); this.spot = w.alloc(40)
     this.h = e.bc_open(row.seed, RADIUS)
   }
 
@@ -35,12 +36,30 @@ export class World {
     this.players.set(i, peer)
     peer.send(JSON.stringify({ t: 'welcome', seed: this.seed, you: i, changed: [...this.changed].flatMap(k => k.split(',').map(Number)) }))
     this.names()
+    peer.dead = this.where(i)[3]
+    this.tell(`${peer.name} joined.`)
     return i
   }
 
   names() {
     const names = Array.from({ length: PLAYERS }, (_, i) => this.players.get(i)?.name ?? '')
     for (const p of this.players.values()) p.send(JSON.stringify({ t: 'names', names }))
+  }
+
+  tell(text, except) { for (const p of this.players.values()) if (p !== except) p.send(JSON.stringify({ t: 'chat', text })) }
+  where(i) { this.e.bc_where(this.h, i, this.spot, 5); return [...this.w.view('f64', this.spot, 5)] }
+
+  // Commands wait for the next tick, like clicks.
+  chat(peer, text) {
+    if (text[0] !== '/') return this.tell(`<${peer.name}> ${text}`)
+    peer.queue.push({ command: text })
+  }
+  command(peer, text) {
+    const names = Array.from({ length: PLAYERS }, (_, i) => this.players.get(i)?.name ?? '')
+    const r = run(text, { seed: this.seed, names, me: peer.place, order: (kind, who, id, n, x, y, z) => this.e.bc_order(this.h, kind, who, id, n, x, y, z), where: (i) => this.where(i) })
+    if (r.say) return this.tell(`<${peer.name}> ${r.say}`)
+    peer.send(JSON.stringify({ t: 'chat', text: r.text }))
+    if (r.all) this.tell(`[${peer.name}: ${r.text}]`, peer)
   }
 
   leave(peer) {
@@ -53,7 +72,7 @@ export class World {
       this.keep(peer)
       this.e.bc_leave(this.h, peer.place)
     })
-    this.names()
+    this.names(); this.tell(`${peer.name} left.`)
   }
 
   keep(peer) {
@@ -94,6 +113,7 @@ export class World {
       e.bc_start(h)
       for (const p of this.players.values()) this.move(p)
       e.bc_finish(h)
+      for (const p of this.players.values()) { const dead = this.where(p.place)[3]; if (dead > p.dead) this.tell(`${p.name} died.`); p.dead = dead }
       for (const p of this.players.values()) {
         const n = e.bc_state(h, p.place, this.state, STATE), out = new Uint32Array(n + 1)
         out[0] = 1; out.set(w.view('u32', this.state, n), 1); p.send(out)
@@ -113,6 +133,7 @@ export class World {
       const m = p.queue[0]
       if (m[0] === 1 && !left) break
       p.queue.shift()
+      if (m.command) { this.command(p, m.command); continue }
       if (m[0] === 2) { e.bc_do(h, p.place, m[1], m[2], m[3]); continue }
       const f = new Float32Array(m.buffer, m.byteOffset)
       p.inputs--; left--; p.allow--; p.idle = 0; p.seq = m[1]; p.yaw = f[4]; p.pitch = f[5]; p.selected = m[6]

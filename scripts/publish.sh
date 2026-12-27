@@ -13,7 +13,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/web"
 cp -R deploy/server/. server "$stage/"
-cp web/wasm.js web/game.wasm "$stage/web/"
+cp web/{wasm,commands,names}.js web/game.wasm "$stage/web/"
 rsync -a --delete --exclude .DS_Store web/ "$host:.local/share/bloodcraft/web/"
 # .env holds the database login and stays there
 rsync -rlpc --delete --exclude .env --exclude .DS_Store "$stage/" "$host:.local/share/bloodcraft/server/"

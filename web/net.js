@@ -28,7 +28,7 @@ export function createNet({ url, hello, onDown = () => {}, onEnd }) {
   function take(data) {
     if (typeof data === 'string') {
       const m = JSON.parse(data)
-      if (m.t === 'welcome') { up = true; tries = 0; stats.joins++; wants.clear(); on.welcome(m) } else if (m.t === 'names') on.names(m.names)
+      if (m.t === 'welcome') { up = true; tries = 0; stats.joins++; wants.clear(); on.welcome(m) } else if (m.t === 'names') on.names(m.names); else if (m.t === 'chat') on.chat(m.text)
       return
     }
     const d = new Uint32Array(data)
@@ -50,6 +50,7 @@ export function createNet({ url, hello, onDown = () => {}, onEnd }) {
       const d = new Uint32Array(7), f = new Float32Array(d.buffer)
       d[0] = 1; d[1] = seq; d[2] = buttons; d[3] = pressed; f[4] = yaw; f[5] = pitch; d[6] = selected; send(d)
     },
+    chat(text) { if (!up || ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'chat', text })); return true },
     act: (kind, a, b) => send(new Uint32Array([2, kind, a, b])),
     want: (cx, cz) => new Promise((ok) => { wants.set(`${cx},${cz}`, ok); if (up) ws.send(new Int32Array([3, cx, cz])) }),
     close() { over = true; clearInterval(watch); clearTimeout(timer); ws?.close(1000) },
