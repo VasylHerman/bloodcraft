@@ -41,6 +41,8 @@ pub struct Player {
     use_wait: u32 = 0
     pub eating: u32 = 0
     pub charge: u32 = 100
+    /// Ticks the bow has been drawn.
+    pub draw: u32 = 0
 
     pub selected: u64 = 0
     pub slots: [core.item.Stack; 80] = [core.item.Stack {}; 80]

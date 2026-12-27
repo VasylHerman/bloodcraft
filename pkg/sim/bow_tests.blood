@@ -1,0 +1,184 @@
+namespace sim
+
+fn mob_at(mut g: Game, kind: u8, x: f64, z: f64) { g.mobs.push(Mob.new(kind, Vec3 { x, y: 11.0, z })) }
+
+test "ladders hang on walls" {
+    let s = core.item.STICK
+    assert craft([s, 0, s, s, s, s, s, 0, s]) == core.item.Stack { id: core.block.LADDER, n: 3 }
+    let g = arena()
+    // on the floor: refused
+    use_once(mut g, core.block.LADDER, 2, -1.0)
+    assert g.me.slots[0].n == 2
+    for (x, z, yaw, dir) in [(24i32, 21i32, 0.0f64, 2u8), (24, 27, std.f64.PI, 3), (21, 24, std.f64.PI / 2.0, 0), (27, 24, -std.f64.PI / 2.0, 1)] {
+        put_block(mut g, x, 12, z, core.block.STONE)
+        g.me.yaw = yaw
+        g.me.use_wait = 0
+        use_once(mut g, core.block.LADDER, 2, 0.0)
+        assert g.me.slots[0].n == 1
+        let (dx, dz) = DIRS[dir.to_u64()]
+        assert g.grid.get(x - dx, 12, z - dz) == core.block.LADDER + dir
+        put_block(mut g, x, 12, z, core.block.AIR)
+        run(mut g, 3)
+        assert g.grid.get(x - dx, 12, z - dz) == core.block.AIR
+    }
+    assert g.drops.len() + g.me.slots[1].n.to_u64() == 4
+}
+
+test "climbing" {
+    let g = arena()
+    for y in 11..30i32 {
+        put_block(mut g, 24, y, 22, core.block.STONE)
+        put_block(mut g, 24, y, 23, core.block.LADDER + 2)
+    }
+    g.me.body.pos = Vec3 { x: 24.5, y: 11.0, z: 23.5 }
+    g.me.buttons = FORWARD
+    run(mut g, 20)
+    let y = g.me.body.pos.y
+    run(mut g, 20)
+    assert near(g.me.body.pos.y - y, 2.352, 0.01)
+    g.me.buttons = SNEAK
+    run(mut g, 3)
+    y = g.me.body.pos.y
+    run(mut g, 20)
+    assert g.me.body.pos.y == y
+    // let go: a slow slide, and no harm after a long way down
+    g.me.body.pos.y = 28.0
+    g.me.buttons = 0
+    run(mut g, 40)
+    assert near(28.0 - g.me.body.pos.y, 6.0, 0.4)
+    run(mut g, 120)
+    assert g.me.body.pos.y == 11.0 && g.me.health == 20.0
+    // up and over the top
+    g.me.body.pos.y = 28.0
+    g.me.buttons = FORWARD
+    run(mut g, 40)
+    assert g.me.body.pos.y == 30.0 || g.me.body.pos.z < 22.0
+}
+
+test "skeletons shoot from a distance" {
+    let shots: u64 = 0
+    let hits: u64 = 0
+    for k in 0..8u32 {
+        let g = arena()
+        g.rng.s = k * 91 + 7
+        g.time = 18000
+        mob_at(mut g, SKELETON, 24.5, 34.5)
+        for t in 0..400u32 {
+            g.mobs.truncate(1)
+            let health = g.me.health
+            g.tick()
+            for a in g.arrows { if a.age == 1 && !a.stuck { shots += 1 } }
+            if t < 18 { assert g.arrows.len() == 0 }
+            if g.me.health < health { hits += 1 }
+            assert flat(g.mobs[0].body.pos, g.me.body.pos) > 4.0
+        }
+    }
+    assert shots >= 64 && shots <= 88 && hits * 10 >= shots * 4 && hits * 10 <= shots * 9
+    // a wall between them: not one arrow
+    let h = arena()
+    h.time = 18000
+    for x in 9..40i32 { for y in 11..15i32 { put_block(mut h, x, y, 28, core.block.STONE) } }
+    mob_at(mut h, SKELETON, 24.5, 34.5)
+    for _ in 0..60u32 {
+        h.mobs.truncate(1)
+        h.tick()
+        assert h.arrows.len() == 0
+    }
+}
+
+test "skeletons drop arrows" {
+    let arrows: u32 = 0
+    let bows: u32 = 0
+    let g = arena()
+    for _ in 0..200u32 {
+        g.mobs.clear()
+        g.drops.clear()
+        mob_at(mut g, SKELETON, 30.5, 30.5)
+        g.damage_mob(0, 50.0)
+        for d in g.drops { if d.s.id == core.item.ARROW { arrows += d.s.n.to_u32() } else if d.s.id == core.item.BOW { bows += 1 } else { assert false } }
+    }
+    assert arrows > 150 && arrows < 250 && bows > 5 && bows < 35
+}
+
+test "the bow shoots arrows" {
+    let g = arena()
+    g.me.slots[0] = core.item.Stack { id: core.item.BOW, n: 1 }
+    g.me.buttons = USE
+    run(mut g, 25)
+    assert g.me.draw == 0
+    g.me.slots[5] = core.item.Stack { id: core.item.ARROW, n: 3 }
+    mob_at(mut g, ZOMBIE, 24.5, 14.5)
+    g.mobs[0].think = 1000
+    run(mut g, 21)
+    g.mobs.truncate(1)
+    assert g.me.draw == FULL_DRAW
+    let near_ = g.mobs[0].body.pos
+    g.me.pitch = std.f64.atan2(near_.y + 1.0 - 12.52, 24.5 - near_.z)
+    g.me.buttons = 0
+    run(mut g, 8)
+    let left = g.mobs[0].health
+    assert left <= 14.0 && left >= 10.0 && g.arrows.len() == 0 && g.me.slots[5].n == 2 && g.me.slots[0].dmg == 1
+    // barely drawn: nothing happens
+    g.mobs.clear()
+    g.me.buttons = USE
+    g.tick()
+    g.me.buttons = 0
+    g.tick()
+    assert g.arrows.len() == 0 && g.me.slots[5].n == 2 && g.me.draw == 0
+}
+
+test "arrows fly and stick" {
+    let g = arena()
+    g.fly(Vec3 { x: 24.5, y: 12.5, z: 24.5 }, Vec3 { x: 0.0, y: 0.0, z: -1.0 }, true, false)
+    g.tick()
+    assert near(g.arrows[0].pos.z, 23.5, 0.0001) && near(g.arrows[0].vel.z, -0.99, 0.0001) && near(g.arrows[0].vel.y, -0.05, 0.0001)
+    run(mut g, 20)
+    assert g.arrows.len() == 1 && g.arrows[0].stuck && near(g.arrows[0].pos.y, 11.0, 0.05)
+    // the floor goes, the arrow falls on
+    let p = g.arrows[0].pos
+    put_block(mut g, cell_of(p.x), 10, cell_of(p.z), core.block.AIR)
+    run(mut g, 10)
+    assert g.arrows[0].pos.y < 10.95
+    g.arrows.clear()
+    g.fly(Vec3 { x: 26.5, y: 12.0, z: 24.5 }, Vec3 { x: 0.0, y: -1.0, z: 0.0 }, true, false)
+    run(mut g, 5)
+    assert g.arrows.len() == 1
+    g.me.body.pos.x = 26.0
+    run(mut g, 2)
+    assert g.arrows.len() == 0 && g.me.slots[0] == core.item.Stack { id: core.item.ARROW, n: 1 }
+    // a skeleton's arrow stays, but not for ever
+    g.fly(Vec3 { x: 30.5, y: 12.0, z: 24.5 }, Vec3 { x: 0.0, y: -1.0, z: 0.0 }, false, false)
+    run(mut g, 1190)
+    assert g.arrows.len() == 1
+    run(mut g, 20)
+    assert g.arrows.len() == 0
+}
+
+test "guests see arrows and climb as the server says" {
+    let s = server(1)
+    let v = visitor()
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    for y in 11..20i32 {
+        for (x, b) in [(22i32, core.block.STONE), (23, core.block.LADDER)] {
+            put_block(mut s, x, y, 24, b)
+            let _ = v.grid.set(x, y, 24, b)
+        }
+    }
+    s.focus(0)
+    s.me.body.pos.x = 23.5
+    for t in 1..=60u32 {
+        s.start()
+        s.play(0, t, FORWARD, 0, std.f64.PI / 2.0, 0.0, 0)
+        if t == 30 { s.fly(Vec3 { x: 30.5, y: 12.5, z: 30.5 }, Vec3 { x: 0.5, y: 0.5, z: 0.5 }, false, false) }
+        s.finish()
+        s.mobs.clear()
+        v.me.buttons = FORWARD
+        v.me.yaw = std.f64.PI / 2.0
+        v.tick()
+        let guess = v.me.body.pos
+        let n = s.snapshot(0, mut out)
+        assert v.apply(out[0..n])
+        if t > 5 { assert away(guess, v.me.body.pos) < 0.000001 }
+    }
+    assert s.me.body.pos.y > 14.0 && v.arrows.len() == 1 && away(v.arrows[0].vel, s.arrows[0].pos) < 0.02
+}

@@ -83,6 +83,10 @@ pub fn supported(g: world.Grid, b: u8, x: i32, y: i32, z: i32) -> bool {
         let (dx, dz) = DIRS[(b - core.block.WALL_TORCH).to_u64()]
         return core.block.is_solid(g.get(x + dx, y, z + dz))
     }
+    if core.block.is_ladder(b) {
+        let (dx, dz) = DIRS[(b - core.block.LADDER).to_u64()]
+        return core.block.is_solid(g.get(x + dx, y, z + dz))
+    }
     let under = g.get(x, y - 1, z)
     if core.block.is_door(b) { return core.block.is_door(under) || (core.block.is_solid(under) && core.block.is_door(g.get(x, y + 1, z))) }
     if core.block.is_wheat(b) { return core.block.is_farmland(under) }

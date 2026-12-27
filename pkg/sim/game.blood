@@ -30,6 +30,8 @@ pub const NOTICE: u32 = 13
 pub const SND_DOOR: u32 = 14
 pub const SND_SHEEP: u32 = 15
 pub const SND_BANG: u32 = 16
+pub const SND_SKELETON: u32 = 17
+pub const SND_BOW: u32 = 18
 pub const NOTE_DAY: u32 = 1
 pub const NOTE_DANGER: u32 = 2
 pub const NOTE_NO_BED: u32 = 3
@@ -65,6 +67,7 @@ pub struct Game {
 
     pub drops: Vec<Drop>
     pub mobs: Vec<Mob>
+    pub arrows: Vec<Arrow>
     pub paths: Pathfinder
     serial: u32 = 0
     /// What each player was last sent.
@@ -124,6 +127,7 @@ priv fn build(seed: u32, radius: i32, move grid: world.Grid) -> Game {
         chests: [],
         drops: Vec.with_capacity<Drop>(MAX_DROPS),
         mobs: Vec.with_capacity<Mob>(128),
+        arrows: Vec.with_capacity<Arrow>(MAX_ARROWS),
         paths: Pathfinder.new(),
         links: [],
     }
@@ -142,7 +146,7 @@ pub fn darkness(time: u64) -> f64 {
     (23961.0 - t) / 1631.0 * 11.0
 }
 
-priv fn hearing(kind: u32) -> f64 { if kind == SND_ZOMBIE || kind == SND_BANG { 24.0 } else { 16.0 } }
+priv fn hearing(kind: u32) -> f64 { if kind == SND_ZOMBIE || kind == SND_SKELETON || kind == SND_BANG { 24.0 } else { 16.0 } }
 fn away(a: Vec3, b: Vec3) -> f64 { ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)).sqrt() }
 
 /// Make a sound, if anybody is close enough to hear it.
@@ -178,7 +182,7 @@ pub fn Game.hear(g: Game, i: u64, mut out: [u32]) -> u64 {
 
 /// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
 pub fn material(b: u8) -> u32 {
-    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH || core.block.is_wall_torch(b) || core.block.is_door(b) { return 2 }
+    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH || core.block.is_wall_torch(b) || core.block.is_ladder(b) || core.block.is_door(b) { return 2 }
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
     if b == core.block.WOOL { return 5 }
@@ -223,6 +227,7 @@ pub fn Game.step(mut g: Game) {
 pub fn Game.finish(mut g: Game) {
     g.tick_mobs()
     g.tick_drops()
+    g.tick_arrows()
     g.tick_furnaces()
     for i in 0..g.players.len() {
         if !g.is_here(i) { continue }

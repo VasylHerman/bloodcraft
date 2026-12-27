@@ -1,4 +1,4 @@
-/// Pigs, sheep and zombies: spawning, behaviour, damage.
+/// Pigs, sheep, zombies and skeletons: spawning, behaviour, damage.
 namespace sim
 
 pub const PIG: u8 = 0
@@ -6,9 +6,14 @@ pub const ZOMBIE: u8 = 1
 pub const SHEEP: u8 = 2
 /// Another player, only ever in a guest's copy of the world.
 pub const FRIEND: u8 = 3
+pub const SKELETON: u8 = 4
 /// Of each kind.
 const MAX_TAME: u64 = 8
-const MAX_ZOMBIES: u64 = 12
+/// Zombies and skeletons together.
+const MAX_HOSTILE: u64 = 12
+const MAX_SKELETONS: u64 = 4
+const SHOT_WAIT: u32 = 40
+const DRAW_WAIT: u32 = 20
 pub const DYING: u32 = 16
 const BREAK_TICKS: u32 = 240
 
@@ -43,11 +48,13 @@ pub struct Mob {
     gear: u32 = 0
 }
 
+pub fn is_hostile(kind: u8) -> bool { kind == ZOMBIE || kind == SKELETON }
+
 pub fn Mob.new(kind: u8, pos: Vec3) -> Mob {
     if kind == PIG { return Mob { kind, body: Body { pos, half: 0.45, height: 0.9 }, prev: pos, health: 10.0 } }
     if kind == SHEEP { return Mob { kind, body: Body { pos, half: 0.45, height: 1.3 }, prev: pos, health: 8.0 } }
     if kind == FRIEND { return Mob { kind, body: Body { pos, half: HALF, height: TALL }, prev: pos, health: 20.0 } }
-    Mob { kind, body: Body { pos, half: 0.3, height: 1.95 }, prev: pos, health: 20.0 }
+    Mob { kind, body: Body { pos, half: 0.3, height: if kind == SKELETON { 1.99 } else { 1.95 } }, prev: pos, health: 20.0, cooldown: if kind == SKELETON { DRAW_WAIT } else { 0 } }
 }
 
 /// The light mobs care about: block light, or sky light dimmed by night.
@@ -62,7 +69,7 @@ pub fn Game.may_spawn(g: Game, kind: u8, x: i32, y: i32, z: i32) -> bool {
     if under == core.block.VOID || !core.block.is_opaque(under) { return false }
     let here = g.grid.get(x, y, z)
     if core.block.is_solid(here) || core.block.is_door(here) || core.block.is_water(here) || !clear(g.grid, x, y + 1, z) { return false }
-    if kind != ZOMBIE { return under == core.block.GRASS && g.internal_light(x, y, z) >= 9.0 }
+    if !is_hostile(kind) { return under == core.block.GRASS && g.internal_light(x, y, z) >= 9.0 }
     g.grid.light_at(x, y, z) & 15 == 0 && g.internal_light(x, y, z) <= 7.0
 }
 
@@ -70,15 +77,20 @@ pub fn Game.may_spawn(g: Game, kind: u8, x: i32, y: i32, z: i32) -> bool {
 priv fn Game.try_spawn(mut g: Game, kind: u8, i: u64) {
     let q = g.body_of(i).pos
     let count: u64 = 0
-    for m in g.mobs { if m.kind == kind && (g.players.len() == 1 || flat(m.body.pos, q) <= 72.0) { count += 1 } }
-    if count >= (if kind == ZOMBIE { MAX_ZOMBIES } else { MAX_TAME }) || g.mobs.len() >= MAX_MOBS { return }
+    let bows: u64 = 0
+    for m in g.mobs {
+        if g.players.len() > 1 && flat(m.body.pos, q) > 72.0 { continue }
+        if m.kind == kind || (is_hostile(kind) && is_hostile(m.kind)) { count += 1 }
+        if m.kind == SKELETON { bows += 1 }
+    }
+    if count >= (if is_hostile(kind) { MAX_HOSTILE } else { MAX_TAME }) || (kind == SKELETON && bows >= MAX_SKELETONS) || g.mobs.len() >= MAX_MOBS { return }
     let a = g.rng.unit() * std.f64.PI * 2.0
     let r = 24.0 + g.rng.unit() * 30.0
     let x = cell_of(q.x + a.cos() * r)
     let z = cell_of(q.z + a.sin() * r)
     if g.remote(Vec3 { x: x.to_f64(), y: 0.0, z: z.to_f64() }) < 22.0 { return }
     let y = world.H - 2
-    if kind != ZOMBIE || g.rng.next() & 1 == 0 {
+    if !is_hostile(kind) || g.rng.next() & 1 == 0 {
         while y > 1 && clear(g.grid, x, y - 1, z) { y -= 1 }
     } else {
         y = (g.rng.below(100) + 1).to_i32()
@@ -90,7 +102,7 @@ priv fn Game.try_spawn(mut g: Game, kind: u8, i: u64) {
     g.mobs.push(m)
 }
 
-priv fn voice(kind: u8) -> u32 { if kind == PIG { SND_PIG } else if kind == SHEEP { SND_SHEEP } else { SND_ZOMBIE } }
+priv fn voice(kind: u8) -> u32 { if kind == PIG { SND_PIG } else if kind == SHEEP { SND_SHEEP } else if kind == SKELETON { SND_SKELETON } else { SND_ZOMBIE } }
 
 pub fn Game.damage_mob(mut g: Game, i: u64, amount: f64) {
     let m = g.mobs[i]
@@ -103,7 +115,12 @@ pub fn Game.damage_mob(mut g: Game, i: u64, amount: f64) {
         let (id, n) = match m.kind {
             0 => (core.item.RAW_PORK, g.rng.below(3) + 1),
             2 => (core.item.RAW_MUTTON, g.rng.below(2) + 1),
+            4 => (core.item.ARROW, g.rng.below(3)),
             _ => (core.item.ROTTEN, g.rng.below(3)),
+        }
+        if m.kind == SKELETON && g.rng.below(1000) < 85 {
+            let dmg = g.rng.below(300).to_u16()
+            g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id: core.item.BOW, n: 1, dmg })
         }
         if m.kind == SHEEP { g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id: core.block.WOOL, n: 1 }) }
         g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id, n: n.to_u8() })
@@ -114,7 +131,8 @@ pub fn Game.damage_mob(mut g: Game, i: u64, amount: f64) {
 pub fn Game.tick_mobs(mut g: Game) {
     for i in 0..g.players.len() {
         if !g.is_here(i) { continue }
-        g.try_spawn(ZOMBIE, i)
+        let night = if g.rng.below(3) == 0 { SKELETON } else { ZOMBIE }
+        g.try_spawn(night, i)
         if g.time % 40 == 0 { g.try_spawn(PIG, i) }
         if g.time % 40 == 20 { g.try_spawn(SHEEP, i) }
     }
@@ -128,7 +146,7 @@ pub fn Game.tick_mobs(mut g: Game) {
         }
         let d = g.remote(p)
         if m.dying > DYING || d > 72.0 || p.y < -8.0 { continue }
-        if m.kind == ZOMBIE && d > 32.0 && g.rng.below(800) == 0 { continue }
+        if is_hostile(m.kind) && d > 32.0 && g.rng.below(800) == 0 { continue }
         g.mobs[keep] = m
         keep += 1
     }
@@ -161,6 +179,14 @@ priv fn Game.plan(mut g: Game, mut m: Mob, chase: bool, prey: Vec3) {
     m.path = g.paths.find(g.grid, a, to, chase)
 }
 
+/// Turn towards a direction, a little each tick.
+priv fn Mob.turn_to(mut m: Mob, x: f64, z: f64) {
+    let turn = std.f64.atan2(-x, -z) - m.yaw
+    while turn > std.f64.PI { turn -= std.f64.PI * 2.0 }
+    while turn < -std.f64.PI { turn += std.f64.PI * 2.0 }
+    m.yaw += std.f64.clamp(turn, -0.35, 0.35)
+}
+
 priv fn Game.mob_step(mut g: Game, i: u64) {
     let m = g.mobs[i]
     m.prev = m.body.pos
@@ -172,18 +198,25 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     if m.groan > 0 { m.groan -= 1 }
     if m.dying > 0 { m.dying += 1 }
     let p = m.body.pos
-    let prey: Option<(u64, f64)> = if m.kind == ZOMBIE { g.hunted(p) } else { .None }
+    let prey: Option<(u64, f64)> = if is_hostile(m.kind) { g.hunted(p) } else { .None }
     let (who, near): (u64, f64) = if prey is .Some(h) { h } else { (g.at, 1000.0) }
     let q = g.body_of(who).pos
     let dx = q.x - p.x
     let dz = q.z - p.z
     let chase = near < 24.0 && (q.y - p.y).abs() < 12.0
+    let aims = m.kind == SKELETON && m.dying == 0 && chase && near < 15.0 && g.sees(p, q)
+    if m.kind == SKELETON && !aims { m.cooldown = std.num.max(m.cooldown, DRAW_WAIT) }
     if m.dying == 0 && m.think == 0 { g.plan(mut m, chase, q) }
 
     let ax: f64 = 0.0
     let az: f64 = 0.0
     let climb = false
-    if m.path.at < m.path.len {
+    if aims {
+        if near < 5.0 {
+            ax = -dx
+            az = -dz
+        }
+    } else if m.path.at < m.path.len {
         let c = m.path.cells[m.path.at]
         ax = c.x.to_f64() + 0.5 - p.x
         az = c.z.to_f64() + 0.5 - p.z
@@ -196,17 +229,15 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     let len = (ax * ax + az * az).sqrt()
     let was = m.body.on_ground
     if len > 0.05 && m.dying == 0 {
-        let speed: f64 = if m.kind == ZOMBIE { 2.3 } else if m.panic > 0 { 2.6 } else { 1.3 }
+        let speed: f64 = if is_hostile(m.kind) { 2.3 } else if m.panic > 0 { 2.6 } else { 1.3 }
         // steady speed is accel / (1 - 0.546) per tick
         let k = speed / 20.0 * 0.454 * (if was || m.body.in_water { 1.0 } else { 0.25 })
         m.body.vel.x += ax / len * k
         m.body.vel.z += az / len * k
-        let turn = std.f64.atan2(-ax, -az) - m.yaw
-        while turn > std.f64.PI { turn -= std.f64.PI * 2.0 }
-        while turn < -std.f64.PI { turn += std.f64.PI * 2.0 }
-        m.yaw += std.f64.clamp(turn, -0.35, 0.35)
+        if !aims { m.turn_to(ax, az) }
         if was && (climb || (m.body.blocked && m.bang == 0)) { m.body.vel.y = 0.42 }
     }
+    if aims { m.turn_to(dx, dz) }
     if m.body.in_water { m.body.vel.y += 0.04 }
     m.body.advance(g.grid)
     m.body.settle(was)
@@ -218,7 +249,7 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     if m.body.on_ground { m.stride += moved }
     let step = m.stride > 1.6
     if step { m.stride = 0.0 }
-    let door: Option<Cell> = if chase && m.dying == 0 { door_ahead(g.grid, m) } else { .None }
+    let door: Option<Cell> = if chase && m.dying == 0 && m.kind == ZOMBIE { door_ahead(g.grid, m) } else { .None }
     if door is .None { m.bang = 0 } else if m.body.blocked { m.bang += 1 }
     let bang = m.bang
     if bang >= BREAK_TICKS { m.bang = 0 }
@@ -231,7 +262,7 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
         let under = g.grid.get(cell_of(m.body.pos.x), cell_of(m.body.pos.y - 0.1), cell_of(m.body.pos.z))
         if under != core.block.AIR { g.sound(SND_STEP, material(under), m.body.pos) }
     }
-    if spotted { g.sound(SND_ZOMBIE, 0, p) }
+    if spotted { g.sound(voice(m.kind), 0, p) }
     if door is .Some(c) && m.body.blocked {
         if bang % 20 == 1 { g.sound(SND_BANG, 0, p) }
         if bang >= BREAK_TICKS && g.rng.below(10) == 0 {
@@ -246,6 +277,12 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
             g.focus(who)
             g.take_hit(3.0, .Some(p))
         }
+    }
+    if aims && m.cooldown == 0 {
+        g.mobs[i].cooldown = SHOT_WAIT
+        g.shoot_at(p, q)
+    }
+    if is_hostile(m.kind) {
         let c = feet(p)
         if g.time % 20 == 0 && darkness(g.time) < 4.0 && !m.body.in_water && g.grid.light_at(c.x, c.y + 1, c.z) >> 4 == 15 { g.damage_mob(i, 1.0) }
     }

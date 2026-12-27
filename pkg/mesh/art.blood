@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 134
+pub const TILES: u32 = 139
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -169,12 +169,15 @@ pub const FRIEND_TILES: u32 = 103
 pub const PLATE_TILES: u32 = 110
 /// Farmland dry and wet, eight stages of wheat, seeds, wheat, bread, five hoes.
 pub const FARM_TILES: u32 = 116
+/// Ladder, arrow, bow, bone, a skull's face.
+pub const BOW_TILES: u32 = 134
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
     if id == core.block.BED { return CHEST_TILES + 3 }
     if id == core.item.BUCKET || id == core.item.WATER_BUCKET { return CHEST_TILES + 12 + (id - core.item.BUCKET).to_u32() }
     if id == core.item.RAW_MUTTON || id == core.item.COOKED_MUTTON { return CHEST_TILES + 17 + (id - core.item.RAW_MUTTON).to_u32() }
+    if id == core.item.ARROW || id == core.item.BOW { return BOW_TILES + 1 + (id - core.item.ARROW).to_u32() }
     if core.item.is_hoe(id) { return FARM_TILES + 13 + (id - core.item.HOE).to_u32() }
     if id >= core.item.SEEDS && id <= core.item.BREAD { return FARM_TILES + 10 + (id - core.item.SEEDS).to_u32() }
     if core.item.is_armor(id) { return CHEST_TILES + 19 + (id - core.item.ARMOR).to_u32() }
@@ -260,6 +263,32 @@ priv fn farm_tile(k: u32, x: i32, y: i32) -> u32 {
     hex(if r > 140 { 0x8a5a24 } else if (x + y) % 5 == 0 && dy > 0 { 0xe8c487 } else { 0xc08a3e }, s)
 }
 
+priv fn bow_tile(k: u32, x: i32, y: i32) -> u32 {
+    let s = 215 + rnd(70 + k, x, y) / 7
+    let u = x + y
+    let v = x - y
+    if k == 0 {
+        if x == 2 || x == 3 || x == 12 || x == 13 { return hex(0x8a6436, s) }
+        return if y % 4 == 1 || y % 4 == 2 { hex(0xa87f49, if y % 4 == 1 { s - 40 } else { s }) } else { 0 }
+    }
+    if k == 1 {
+        if u > 21 && u < 29 && v.abs() <= (28 - u) / 2 { return hex(0x9a9a9a, s) }
+        if u > 2 && u < 10 && v.abs() <= 2 && v != 0 { return hex(0xf0f0f0, s) }
+        return if u > 3 && u < 23 && v.abs() <= 1 { hex(0x7a5a30, s) } else { 0 }
+    }
+    if k == 2 {
+        let curve = 8 - (u - 15) * (u - 15) / 18
+        if u > 3 && u < 27 && (v - curve).abs() <= 1 { return hex(if (u - 15).abs() < 3 { 0x4a3318 } else { 0x8a5f2c }, s) }
+        return if u > 3 && u < 27 && (v == 0 || v == 1) { hex(0xe8e8e8, 230) } else { 0 }
+    }
+    if k == 4 {
+        if y > 5 && y < 10 && ((x > 1 && x < 6) || (x > 9 && x < 14)) { return hex(0x1c1c20, 256) }
+        if (y == 4 || y == 5) && (x == 7 || x == 8) { return hex(0x3a3a3e, 256) }
+        if y == 2 && x > 2 && x < 13 { return hex(if x % 2 == 0 { 0x55555a } else { 0xd8d8d0 }, 256) }
+    }
+    hex(0xd4d4cc, s)
+}
+
 priv fn sheep_tile(k: u32, x: i32, y: i32) -> u32 {
     let s = 235 + rnd(43, x, y) / 12
     if k == 14 { return hex(0xe9e7e0, 218 + rnd(44, x / 2, y / 2) / 8 + rnd(45, x, y) / 16) }
@@ -326,6 +355,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
     if t < TOOL_TILES { return item_tile((t - ITEM_TILES + 64).to_u8(), x, y) }
     if t < SKIN_TILES { return tool_tile((t - TOOL_TILES).to_u8() + core.item.TOOL, x, y) }
     if t < CRACK_TILES { return skin_tile(t - SKIN_TILES, x, y) }
+    if t >= BOW_TILES { return bow_tile(t - BOW_TILES, x, y) }
     if t >= FARM_TILES { return farm_tile(t - FARM_TILES, x, y) }
     if t >= PLATE_TILES { return plate_tile(t - PLATE_TILES, x, y) }
     if t >= FRIEND_TILES { return friend_tile(t - FRIEND_TILES, x, y) }
@@ -336,7 +366,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 34304 {
+pub fn paint(mut out: [u32]) requires out.len() >= 35584 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

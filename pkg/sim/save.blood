@@ -195,7 +195,7 @@ priv fn Game.load_living(mut g: Game, d: [u32], from: u64, mobs: u64, drops: u64
         let pos = get_vec(d, at + 1)
         let yaw = std.f32.from_bits(d[at + 7]).to_f64()
         let health = get_f64(d, at + 8)
-        if d[at] <= SHEEP.to_u32() && sane(pos) && health > 0.0 && health <= 20.0 && yaw.abs() < 100.0 {
+        if d[at] <= SKELETON.to_u32() && d[at] != FRIEND.to_u32() && sane(pos) && health > 0.0 && health <= 20.0 && yaw.abs() < 100.0 {
             let m = Mob.new(d[at].to_u8(), pos)
             m.yaw = yaw
             m.prev_yaw = yaw

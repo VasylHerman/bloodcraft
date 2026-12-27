@@ -39,7 +39,9 @@ pub const WALL_TORCH: u8 = 45
 /// `DOOR + 2 * side + open`: side is the edge the shut panel is on. The upper half is the one above a door.
 pub const DOOR: u8 = 49
 pub const WOOL: u8 = 57
-pub const COUNT: u8 = 58
+/// `LADDER + dir`: dir is the side of the block holding it, as `WALL_TORCH`.
+pub const LADDER: u8 = 58
+pub const COUNT: u8 = 62
 /// As `DOOR`, hinged on the right. Never an item, so it sits above the item ids.
 pub const RIGHT_DOOR: u8 = 120
 /// Farmland, dry then wet. Never an item, as all above 128.
@@ -66,7 +68,7 @@ priv fn flags_of(b: u64) -> u8 {
     if b >= 16 && b <= 24 { return FLUID | REPLACEABLE | FILTER }
     if b == LEAVES.to_u64() { return SOLID | CUTOUT | FILTER }
     if b == GLASS.to_u64() || b == CACTUS.to_u64() { return SOLID | CUTOUT }
-    if b == TORCH.to_u64() || (b >= 37 && b < 57) { return CUTOUT }
+    if b == TORCH.to_u64() || (b >= 37 && b < 57) || (b >= 58 && b < 62) { return CUTOUT }
     if b == TALL_GRASS.to_u64() { return CUTOUT | CROSS | REPLACEABLE }
     if b == SAPLING.to_u64() || b == FLOWER_RED.to_u64() || b == FLOWER_YELLOW.to_u64() { return CUTOUT | CROSS }
     if b >= WHEAT.to_u64() && b <= RIPE.to_u64() { return CUTOUT | CROSS }
@@ -93,6 +95,7 @@ pub fn is_water(b: u8) -> bool { flags(b) & FLUID != 0 }
 pub fn is_replaceable(b: u8) -> bool { flags(b) & REPLACEABLE != 0 }
 
 pub fn is_bed(b: u8) -> bool { b >= BED && b < BED + 8 }
+pub fn is_ladder(b: u8) -> bool { b >= LADDER && b < LADDER + 4 }
 pub fn is_wall_torch(b: u8) -> bool { b >= WALL_TORCH && b < WALL_TORCH + 4 }
 @inline(always)
 pub fn is_door(b: u8) -> bool { (b >= DOOR && b < DOOR + 8) || (b >= RIGHT_DOOR && b < RIGHT_DOOR + 8) }
@@ -119,14 +122,14 @@ pub fn door_edge(b: u8) -> u8 {
 }
 /// Drawn as its own shape, not a cube.
 @inline(always)
-pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < WOOL) || is_door(b) }
+pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < WOOL) || is_ladder(b) || is_door(b) }
 
 pub fn emission(b: u8) -> u32 {
     if b == TORCH || is_wall_torch(b) { 14 } else if b == FURNACE_LIT { 13 } else { 0 }
 }
 
 /// Needs a block to hold it, or breaks.
-pub fn needs_support(b: u8) -> bool { b == TORCH || b == TALL_GRASS || b == FLOWER_RED || b == FLOWER_YELLOW || b == CACTUS || b == SAPLING || is_bed(b) || is_wall_torch(b) || is_door(b) || is_wheat(b) }
+pub fn needs_support(b: u8) -> bool { b == TORCH || b == TALL_GRASS || b == FLOWER_RED || b == FLOWER_YELLOW || b == CACTUS || b == SAPLING || is_bed(b) || is_wall_torch(b) || is_door(b) || is_wheat(b) || is_ladder(b) }
 pub fn falls(b: u8) -> bool { b == SAND || b == GRAVEL }
 
 /// Texture layer for a face: 0..=5 is -x +x -y +y -z +z.
@@ -135,6 +138,7 @@ pub fn texture(b: u8, face: u32) -> u32 {
     let bottom = face == 2
     if is_bed(b) { return if bottom { 5 } else if top { 75 + ((b - BED) & 1 ^ 1).to_u32() } else { 77 } }
     if is_door(b) { return 83 }
+    if is_ladder(b) { return 134 }
     if is_wheat(b) { return 118 + (b - WHEAT).to_u32() }
     if is_farmland(b) { return if top { 116 + (b - FARMLAND).to_u32() } else { 3 } }
     match b {
@@ -186,6 +190,7 @@ pub struct Mining { pub hardness: f64, pub tool: u8, pub level: u8 }
 pub fn mining(b: u8) -> Mining {
     if is_bed(b) { return Mining { hardness: 0.2, tool: NO_TOOL, level: 0 } }
     if is_door(b) { return Mining { hardness: 3.0, tool: AXE, level: 0 } }
+    if is_ladder(b) { return Mining { hardness: 0.4, tool: AXE, level: 0 } }
     if is_wheat(b) { return Mining { hardness: 0.0, tool: NO_TOOL, level: 0 } }
     if is_farmland(b) { return Mining { hardness: 0.6, tool: SHOVEL, level: 0 } }
     match b {

@@ -17,6 +17,10 @@ pub fn Game.tick_player(mut g: Game) {
     g.use_item()
 }
 
+/// Fastest slide down a ladder, per tick.
+const SLIDE: f64 = 0.15
+priv fn climbs(g: world.Grid, p: Vec3) -> bool { core.block.is_ladder(g.get(cell_of(p.x), cell_of(p.y), cell_of(p.z))) }
+
 pub fn Game.walk(mut g: Game) {
     let was = g.me.body.on_ground
     let wet = g.me.body.in_water
@@ -55,12 +59,21 @@ pub fn Game.walk(mut g: Game) {
         g.me.jump_wait = 0
     }
     if sneak && was && v.y <= 0.0 { v = hold_edge(g.grid, g.me.body.pos, v) }
+    if climbs(g.grid, g.me.body.pos) {
+        v.x = std.f64.clamp(v.x, -SLIDE, SLIDE)
+        v.z = std.f64.clamp(v.z, -SLIDE, SLIDE)
+        v.y = std.f64.max(v.y, if sneak { 0.0 } else { -SLIDE })
+        g.me.fall = 0.0
+    }
     g.me.body.vel = v
     let from = g.me.body.pos
     g.me.body.advance(g.grid)
     let to = g.me.body.pos
     if wet && g.me.body.blocked && !collides(g.grid, Vec3 { x: to.x + v.x, y: to.y + 0.6, z: to.z + v.z }, HALF, TALL) { g.me.body.vel.y = 0.3 }
-    if g.me.body.in_water {
+    if climbs(g.grid, to) {
+        g.me.fall = 0.0
+        if g.me.body.blocked || g.down(JUMP) { g.me.body.vel.y = 0.2 }
+    } else if g.me.body.in_water {
         if !wet && g.me.fall > 1.0 { g.sound(SND_SPLASH, 0, to) }
         g.me.fall = 0.0
     } else if to.y < from.y {
@@ -242,6 +255,7 @@ pub fn yields(b: u8, roll: u32) -> u8 {
     if core.block.is_bed(b) { return core.block.BED }
     if core.block.is_wall_torch(b) { return core.block.TORCH }
     if core.block.is_door(b) { return core.block.DOOR }
+    if core.block.is_ladder(b) { return core.block.LADDER }
     if core.block.is_wheat(b) && b != core.block.RIPE { return core.item.SEEDS }
     match b {
         1 => core.block.COBBLE,
@@ -291,8 +305,11 @@ pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
 
 /// Use up tool durability in the selected slot.
 fn Game.wear(mut g: Game, amount: u16) {
+    if core.item.is_tool(g.me.slots[g.me.selected].id) { g.use_up(amount) }
+}
+
+fn Game.use_up(mut g: Game, amount: u16) {
     let s = g.me.slots[g.me.selected]
-    if !core.item.is_tool(s.id) { return }
     s.dmg += amount
     if s.dmg >= core.item.durability(s.id) {
         s = core.item.Stack {}
@@ -383,8 +400,14 @@ priv fn Game.strike(mut g: Game, i: u64, item: u8) {
 priv fn Game.use_item(mut g: Game) {
     let clicked = g.me.pressed & USE != 0 && g.me.screen == CLOSED
     let s = g.me.slots[g.me.selected]
+    if s.id != core.item.BOW || g.me.screen != CLOSED { g.me.draw = 0 }
     if !clicked && !g.down(USE) {
+        if g.me.draw > 0 { g.loose() }
         g.me.eating = 0
+        return
+    }
+    if g.me.draw > 0 {
+        g.me.draw = std.num.min(g.me.draw + 1, FULL_DRAW)
         return
     }
     if !clicked && g.me.use_wait > 0 { return }
@@ -432,6 +455,11 @@ priv fn Game.use_item(mut g: Game) {
         g.me.eating = 0
         return
     }
+    if s.n > 0 && s.id == core.item.BOW {
+        if g.quiver() is .Some(_) { g.me.draw = 1 }
+        g.me.eating = 0
+        return
+    }
     if s.n > 0 && core.item.is_armor(s.id) {
         if clicked {
             let to = WORN + core.item.piece(s.id)
@@ -459,7 +487,7 @@ priv fn Game.use_item(mut g: Game) {
 
 priv fn Game.use_bucket(mut g: Game, s: core.item.Stack) {
     let empty = s.id == core.item.BUCKET
-    let .Some(h) = cast(g.grid, g.eye(), facing(g.me.yaw, g.me.pitch), REACH, empty) else { return }
+    let .Some(h) = cast(g.grid, g.eye(), facing(g.me.yaw, g.me.pitch), REACH, { b => if empty { b == core.block.WATER || !core.block.is_water(b) } else { !core.block.is_water(b) } }) else { return }
     let b = g.grid.get(h.x, h.y, h.z)
     if empty {
         if b != core.block.WATER || !g.set_block(h.x, h.y, h.z, core.block.AIR) { return }
@@ -506,6 +534,10 @@ priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
             let dir: u8 = if h.face < 2 { 1 - h.face.to_u8() } else { 7 - h.face.to_u8() }
             if supported(g.grid, core.block.WALL_TORCH + dir, x, y, z) { id = core.block.WALL_TORCH + dir }
         }
+    }
+    if id == core.block.LADDER {
+        if core.block.is_replaceable(over) || h.face == 2 || h.face == 3 { return false }
+        id += if h.face < 2 { 1 - h.face.to_u8() } else { 7 - h.face.to_u8() }
     }
     if core.block.needs_support(id) && !supported(g.grid, id, x, y, z) { return false }
     if core.block.is_solid(id) {

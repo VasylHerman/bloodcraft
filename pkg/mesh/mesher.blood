@@ -301,6 +301,19 @@ priv fn wall_torch(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n
     }
 }
 
+/// A flat sheet just off the wall on side `dir`.
+priv fn ladder(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
+    let c = flat_light(l)
+    let (face, p) = match b - core.block.LADDER {
+        0 => (1u32, rect(1, x + 1, y, z, y + 16, z + 16)),
+        1 => (0u32, rect(0, x + 15, y, z, y + 16, z + 16)),
+        2 => (5u32, rect(5, z + 1, x, y, x + 16, y + 16)),
+        _ => (4u32, rect(4, z + 15, x, y, x + 16, y + 16)),
+    }
+    let q = slot(mut n, true, cap)
+    emit(mut solid, q, face, core.block.texture(b, face), p, [c, c, c, c])
+}
+
 /// Half a door: a panel 3 thick, without the face where the halves meet.
 priv fn door(b: u8, upper: bool, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
     let c = flat_light(l)
@@ -368,6 +381,8 @@ pub fn section(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32]) ->
                     torch(light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.is_wall_torch(b) {
                     wall_torch(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
+                } else if core.block.is_ladder(b) {
+                    ladder(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.is_door(b) {
                     door(b, core.block.is_door(blocks[at(i - DY)]), light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.is_bed(b) {

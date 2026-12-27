@@ -1,7 +1,7 @@
 /// Shared worlds: what the server tells each player, and the guest copy a browser keeps of it.
 ///
 /// A state is a list of words: input number, flags, own body, fall, jump wait, immunity, digging, time,
-/// then changed HUD words, mobs and drops when they changed, sounds and block changes.
+/// then changed HUD words, mobs, drops and arrows when they changed, sounds and block changes.
 namespace sim
 
 pub const STATE_WORDS: u64 = 32768
@@ -17,7 +17,7 @@ const LYING: u32 = 1 << 16
 
 /// What a player was last sent, to send only changes.
 @derive(Copy)
-struct Link { hud: [u32; 104] = [0; 104], mobs: u32 = 0, drops: u32 = 0 }
+struct Link { hud: [u32; 104] = [0; 104], mobs: u32 = 0, drops: u32 = 0, arrows: u32 = 0 }
 
 @derive(Copy)
 struct Input { seq: u32, buttons: u32, yaw: f64 }
@@ -182,6 +182,20 @@ pub fn Game.snapshot(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out.le
     sum = sum_of(out[from..at])
     if sum == g.links[i].drops { at = from } else { sent |= 512 }
     g.links[i].drops = sum
+
+    from = at
+    at += 1
+    for a in g.arrows {
+        if flat(a.pos, b.pos) > SIGHT { continue }
+        out[at] = a.id | (turn8(a.yaw) << 16) | (turn8(a.pitch) << 24)
+        out[at + 1] = put_xz(a.pos, ox, oz)
+        out[at + 2] = put_y(a.pos.y)
+        at += 3
+    }
+    out[from] = ((at - from) / 3).to_u32()
+    sum = sum_of(out[from..at])
+    if sum == g.links[i].arrows { at = from } else { sent |= 1024 }
+    g.links[i].arrows = sum
     out[24] = changed | sent
 
     let n = g.hear(i, mut out[at + 1..at + 65])
@@ -208,6 +222,7 @@ pub fn Game.visit(mut g: Game) {
     g.far = Guest { known: Vec.filled<u32>(FILTER_WORDS, 0) }
     g.mobs.clear()
     g.drops.clear()
+    g.arrows.clear()
     // changes were missed, so load everything again
     for s in 0..g.grid.state.len() { g.grid.remove(s) }
 }
@@ -290,6 +305,12 @@ pub fn Game.guest_tick(mut g: Game) {
         d.body.pos = glide(d.body.pos, d.body.vel)
         g.drops[i] = d
     }
+    for i in 0..g.arrows.len() {
+        let a = g.arrows[i]
+        a.prev = a.pos
+        a.pos = glide(a.pos, a.vel)
+        g.arrows[i] = a
+    }
 }
 
 priv fn glide(a: Vec3, b: Vec3) -> Vec3 {
@@ -307,7 +328,7 @@ priv fn well_formed(d: [u32]) -> bool {
         if at + 2 > n || d[at].to_u64() >= HUD_WORDS { return false }
         at += 2
     }
-    for bit in [256u32, 512] {
+    for bit in [256u32, 512, 1024] {
         if d[24] & bit == 0 { continue }
         if at >= n || d[at] > 4096 { return false }
         at += 1 + d[at].to_u64() * 3
@@ -359,6 +380,11 @@ pub fn Game.apply(mut g: Game, d: [u32]) -> bool {
         g.take_drops(d[at + 1..at + 1 + n * 3], ox, oz)
         at += 1 + n * 3
     }
+    if d[24] & 1024 != 0 {
+        let n = d[at].to_u64()
+        g.take_arrows(d[at + 1..at + 1 + n * 3], ox, oz)
+        at += 1 + n * 3
+    }
     let n = d[at].to_u64()
     for k in 0..n { if g.far.sounds.len() < 256 { g.far.sounds.push(d[at + 1 + k]) } }
     at += 1 + n
@@ -403,7 +429,7 @@ priv fn Game.take_mobs(mut g: Game, d: [u32], ox: f64, oz: f64) {
         let w = d[k * 3..k * 3 + 3]
         let id = w[0] & 0xffff
         let kind = (w[0] >> 24 & 7).to_u8()
-        if kind > FRIEND { continue }
+        if kind > SKELETON { continue }
         let pos = get_at(w, ox, oz)
         let yaw = (w[0] >> 16 & 255).to_f64() / 256.0 * std.f64.PI * 2.0
         let at = g.mobs.len()
@@ -453,6 +479,32 @@ priv fn Game.take_drops(mut g: Game, d: [u32], ox: f64, oz: f64) {
         keep += 1
     }
     g.drops.truncate(keep)
+}
+
+priv fn Game.take_arrows(mut g: Game, d: [u32], ox: f64, oz: f64) {
+    for i in 0..g.arrows.len() { g.arrows[i].age = 1 }
+    for k in 0..d.len() / 3 {
+        let w = d[k * 3..k * 3 + 3]
+        let id = w[0] & 0xffff
+        let pos = get_at(w, ox, oz)
+        let at = g.arrows.len()
+        for i in 0..g.arrows.len() { if g.arrows[i].id == id { at = i } }
+        if at == g.arrows.len() {
+            if at >= MAX_ARROWS { continue }
+            g.arrows.push(Arrow { id, pos, prev: pos, vel: pos })
+        }
+        g.arrows[at].vel = pos
+        g.arrows[at].yaw = (w[0] >> 16 & 255).to_f64() / 256.0 * std.f64.PI * 2.0
+        g.arrows[at].pitch = (w[0] >> 24).to_f64() / 256.0 * std.f64.PI * 2.0
+        g.arrows[at].age = 0
+    }
+    let keep: u64 = 0
+    for i in 0..g.arrows.len() {
+        if g.arrows[i].age != 0 { continue }
+        g.arrows[keep] = g.arrows[i]
+        keep += 1
+    }
+    g.arrows.truncate(keep)
 }
 
 /// Sounds the server sent since the last call.

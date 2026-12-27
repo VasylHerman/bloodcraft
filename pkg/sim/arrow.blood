@@ -1,0 +1,178 @@
+/// Arrows and bows, as in docs/spec/bows.md.
+namespace sim
+
+const MAX_ARROWS: u64 = 64
+const STUCK_TICKS: u32 = 1200
+const FULL_DRAW: u32 = 20
+const SHOT_SPEED: f64 = 1.6
+
+@derive(Copy)
+pub struct Arrow {
+    pub id: u32 = 0
+    pub pos: Vec3
+    pub prev: Vec3
+    /// In a guest's copy: where the server last put it.
+    pub vel: Vec3
+    pub yaw: f64 = 0.0
+    pub pitch: f64 = 0.0
+    age: u32 = 0
+    pub stuck: bool = false
+    /// Shot by a player: hits mobs and can be picked up.
+    mine: bool = false
+    full: bool = false
+}
+
+fn stops_arrow(b: u8) -> bool { core.block.is_solid(b) || core.block.is_door(b) }
+priv fn length(v: Vec3) -> f64 { (v.x * v.x + v.y * v.y + v.z * v.z).sqrt() }
+priv fn along(p: Vec3, d: Vec3, k: f64) -> Vec3 { Vec3 { x: p.x + d.x * k, y: p.y + d.y * k, z: p.z + d.z * k } }
+
+/// Whether nothing solid is between the heads of two bodies.
+pub fn Game.sees(g: Game, a: Vec3, b: Vec3) -> bool {
+    let d = Vec3 { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }
+    let n = std.f64.max(length(d), 0.001)
+    cast(g.grid, Vec3 { x: a.x, y: a.y + EYE, z: a.z }, Vec3 { x: d.x / n, y: d.y / n, z: d.z / n }, n, stops_arrow) is .None
+}
+
+pub fn Game.fly(mut g: Game, pos: Vec3, vel: Vec3, mine: bool, full: bool) {
+    if g.arrows.len() >= MAX_ARROWS {
+        // the oldest makes room
+        for i in 1..MAX_ARROWS { g.arrows[i - 1] = g.arrows[i] }
+        g.arrows.truncate(MAX_ARROWS - 1)
+    }
+    let a = Arrow { id: g.number(), pos, prev: pos, vel, mine, full }
+    a.point()
+    g.arrows.push(a)
+    g.sound(SND_BOW, 0, pos)
+}
+
+/// A skeleton at `p` shoots at a player at `q`.
+pub fn Game.shoot_at(mut g: Game, p: Vec3, q: Vec3) {
+    let from = Vec3 { x: p.x, y: p.y + 1.6, z: p.z }
+    let dx = q.x - p.x
+    let dz = q.z - p.z
+    let t = (dx * dx + dz * dz).sqrt() / SHOT_SPEED
+    let d = Vec3 { x: dx, y: q.y + 1.0 - from.y + 0.025 * t * t, z: dz }
+    let k = SHOT_SPEED / std.f64.max(length(d), 0.001)
+    let a = g.rng.unit() * 0.2 - 0.1
+    let b = g.rng.unit() * 0.2 - 0.1
+    let c = g.rng.unit() * 0.2 - 0.1
+    g.fly(from, Vec3 { x: d.x * k + a, y: d.y * k + b, z: d.z * k + c }, false, false)
+}
+
+/// The slot arrows are taken from.
+pub fn Game.quiver(g: Game) -> Option<u64> {
+    for i in 0..GRID { if g.me.slots[i].n > 0 && g.me.slots[i].id == core.item.ARROW { return .Some(i) } }
+    .None
+}
+
+/// Let the drawn bow go.
+pub fn Game.loose(mut g: Game) {
+    let t = g.me.draw.to_f64() / FULL_DRAW.to_f64()
+    let power = std.f64.min((t * t + 2.0 * t) / 3.0, 1.0)
+    g.me.draw = 0
+    let .Some(i) = g.quiver() else { return }
+    if power < 0.1 { return }
+    let s = g.me.slots[i]
+    s.n -= 1
+    g.me.slots[i] = if s.n == 0 { core.item.Stack {} } else { s }
+    let e = g.eye()
+    g.fly(Vec3 { x: e.x, y: e.y - 0.1, z: e.z }, along(Vec3 {}, facing(g.me.yaw, g.me.pitch), 3.0 * power), true, power >= 1.0)
+    g.use_up(1)
+}
+
+priv fn Arrow.point(mut a: Arrow) {
+    let v = a.vel
+    a.yaw = std.f64.atan2(-v.x, -v.z)
+    a.pitch = std.f64.atan2(v.y, (v.x * v.x + v.z * v.z).sqrt())
+}
+
+pub fn Game.tick_arrows(mut g: Game) {
+    let keep: u64 = 0
+    for i in 0..g.arrows.len() {
+        let a = g.arrows[i]
+        if !g.arrow_step(mut a) { continue }
+        g.arrows[keep] = a
+        keep += 1
+    }
+    g.arrows.truncate(keep)
+}
+
+/// False once the arrow is gone.
+priv fn Game.arrow_step(mut g: Game, mut a: Arrow) -> bool {
+    a.prev = a.pos
+    a.age += 1
+    if a.age > STUCK_TICKS || a.pos.y < -8.0 || !g.grid.is_loaded(cell_of(a.pos.x) >> 4, cell_of(a.pos.z) >> 4) { return false }
+    if a.stuck {
+        let into = along(a.pos, facing(a.yaw, a.pitch), 0.1)
+        if !stops_arrow(g.grid.get(cell_of(into.x), cell_of(into.y), cell_of(into.z))) {
+            a.stuck = false
+            a.vel = Vec3 {}
+        }
+        return !a.mine || !g.collect(a)
+    }
+    let speed = length(a.vel)
+    let d = if speed > 0.0001 { along(Vec3 {}, a.vel, 1.0 / speed) } else { Vec3 { x: 0.0, y: -1.0, z: 0.0 } }
+    let wall = cast(g.grid, a.pos, d, speed, stops_arrow)
+    let reach = if wall is .Some(h) { h.dist } else { speed }
+    if g.arrow_hits(a, d, reach, speed) { return false }
+    if speed > 0.0001 { a.point() }
+    if wall is .Some(h) {
+        a.pos = along(a.pos, d, std.f64.max(h.dist - 0.02, 0.0))
+        a.stuck = true
+        a.age = 0
+        g.sound(SND_DIG, material(g.grid.get(h.x, h.y, h.z)), a.pos)
+        return true
+    }
+    a.pos = along(a.pos, a.vel, 1.0)
+    let k: f64 = if core.block.is_water(g.grid.get(cell_of(a.pos.x), cell_of(a.pos.y), cell_of(a.pos.z))) { 0.6 } else { 0.99 }
+    a.vel = Vec3 { x: a.vel.x * k, y: a.vel.y * k - 0.05, z: a.vel.z * k }
+    true
+}
+
+/// Give a stuck arrow to a player who touches it.
+priv fn Game.collect(mut g: Game, a: Arrow) -> bool {
+    for i in 0..g.players.len() {
+        if !g.is_here(i) || g.is_dead(i) { continue }
+        let q = g.body_of(i).pos
+        if !overlap(Vec3 { x: a.pos.x, y: a.pos.y - 0.25, z: a.pos.z }, 0.25, 0.5, q, HALF + 0.5, TALL + 0.5) { continue }
+        g.focus(i)
+        let s = core.item.Stack { id: core.item.ARROW, n: 1 }
+        g.give(mut s, 0, 35)
+        if s.n > 0 { continue }
+        g.sound(SND_PICKUP, 0, q)
+        return true
+    }
+    false
+}
+
+/// Hurt the first body on the way, if any.
+priv fn Game.arrow_hits(mut g: Game, a: Arrow, d: Vec3, reach: f64, speed: f64) -> bool {
+    let best = reach
+    let who: Option<u64> = .None
+    let n = if a.mine { g.mobs.len() } else { g.players.len() }
+    for i in 0..n {
+        let b = if a.mine { g.mobs[i].body } else { g.body_of(i) }
+        if if a.mine { g.mobs[i].dying > 0 } else { !g.is_here(i) || g.is_dead(i) } { continue }
+        if ray_box(a.pos, d, Vec3 { x: b.pos.x, y: b.pos.y - 0.1, z: b.pos.z }, b.half + 0.1, b.height + 0.2, best) is .Some(t) {
+            best = t
+            who = .Some(i)
+        }
+    }
+    let .Some(i) = who else { return false }
+    let hurt = (speed * 2.0).ceil()
+    if a.full { hurt += g.rng.below(hurt.to_u32() / 2 + 2).to_f64() }
+    if a.mine {
+        let m = g.mobs[i]
+        if m.hurt == 0 {
+            m.body.vel = knock(m.body.vel, a.pos, m.body.pos, m.body.on_ground)
+            m.panic = 80
+            g.mobs[i] = m
+        }
+        g.damage_mob(i, hurt)
+        g.sound(SND_HIT, 0, m.body.pos)
+    } else {
+        g.focus(i)
+        g.take_hit(hurt, .Some(a.pos))
+    }
+    true
+}

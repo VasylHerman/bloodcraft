@@ -12,6 +12,8 @@ pub const CRACK: f32 = 68.0
 pub const FRIENDS: f32 = 103.0
 /// Iron, gold and diamond plate, then the same as helmet fronts.
 pub const PLATES: f32 = 110.0
+/// Bone, then a skull's face.
+pub const BONES: f32 = 137.0
 
 priv fn mixd(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
 pub fn between(a: Vec3, b: Vec3, t: f64) -> Vec3 { Vec3 { x: mixd(a.x, b.x, t), y: mixd(a.y, b.y, t), z: mixd(a.z, b.z, t) } }
@@ -45,7 +47,7 @@ priv fn pack(s: core.item.Stack) -> u32 { s.id.to_u32() | (s.n.to_u32() << 8) | 
 priv fn milli(a: f64) -> u32 { (std.f64.clamp(a, 0.0, 1.0) * 1000.0).to_u32() }
 
 /// Words: health, hunger, air, selected, screen, dead, held, burn, cook, dig, has target, target xyz,
-/// eating, charge, then 76 slots from word 16, then mob, drop and queued update counts, the time, ticks asleep and
+/// eating or drawing, charge, then 76 slots from word 16, then mob, drop and queued update counts, the time, ticks asleep and
 /// armour points; armour slots from word 100.
 pub fn Game.hud(g: Game, mut out: [u32]) requires out.len() >= HUD_WORDS {
     out[0] = g.me.health.ceil().to_u32()
@@ -73,7 +75,7 @@ pub fn Game.hud(g: Game, mut out: [u32]) requires out.len() >= HUD_WORDS {
             out[13] = h.z.to_u32()
         }
     }
-    out[14] = g.me.eating
+    out[14] = std.num.max(g.me.eating, g.me.draw)
     out[15] = g.me.charge
     for i in 0..WORN { out[16 + i] = pack(g.me.slots[i]) }
     for i in 0..4u64 { out[100 + i] = pack(g.me.slots[WORN + i]) }
@@ -113,6 +115,13 @@ priv fn put(mut out: [f32], mut n: u64, e: Pose, part: Part) {
 /// Whether an item is shown as a small block.
 priv fn is_cube(id: u8) -> bool { id < 64 && core.block.is_solid(id) }
 
+/// A bow upright in the hand of an arm that hangs from `y` and is raised by `arm`.
+priv fn bow_part(x: f64, y: f64, arm: f64, tile: f32) -> Part {
+    let pitch = std.f64.PI * 0.75
+    let k = pitch - arm
+    Part { px: x, py: y, pz: 0.0, oy: -0.6 * k.cos(), oz: 0.6 * k.sin(), hx: 0.02, hy: 0.3, hz: 0.3, pitch, tile, front: tile }
+}
+
 /// Another player with what they wear and hold.
 priv fn friend(mut out: [f32], mut n: u64, e: Pose, m: Mob, swing: f64, icon: u8 -> u32) {
     let shirt = FRIENDS + 3.0 + (m.id % 4).to_f32()
@@ -134,7 +143,9 @@ priv fn friend(mut out: [f32], mut n: u64, e: Pose, m: Mob, swing: f64, icon: u8
         if plate[1] >= PLATES { put(mut out, mut n, e, Part { px: x * 2.9, py: 1.3, pz: 0.0, oy: -0.1, oz: 0.0, hx: 0.12, hy: 0.16, hz: 0.14, pitch: arm, tile: plate[1], front: plate[1] }) }
         if k == 1 || item == 0 || e.lying { continue }
         let tile = icon(item).to_f32()
-        if core.item.is_tool(item) {
+        if item == core.item.BOW {
+            put(mut out, mut n, e, bow_part(x * 2.9, 1.3, arm, tile))
+        } else if core.item.is_tool(item) {
             // a quarter turn, so the head points forward
             put(mut out, mut n, e, Part { px: x * 2.9, py: 1.3, pz: 0.0, oy: 0.22, oz: -0.5, hx: 0.02, hy: 0.28, hz: 0.28, pitch: arm - std.f64.PI / 2.0, tile, front: tile })
         } else {
@@ -144,7 +155,7 @@ priv fn friend(mut out: [f32], mut n: u64, e: Pose, m: Mob, swing: f64, icon: u8
     }
 }
 
-/// Boxes for mobs and drops. `icon` maps an item to its tile. Returns the box count.
+/// Boxes for mobs, drops and arrows. `icon` maps an item to its tile. Returns the box count.
 pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
     let n: u64 = 0
     for m in g.mobs {
@@ -178,6 +189,20 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
             }
         } else if m.kind == FRIEND {
             friend(mut out, mut n, e, m, a, icon)
+        } else if m.kind == SKELETON {
+            put(mut out, mut n, e, Part { px: 0.0, py: 1.74, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.24, hz: 0.24, pitch: 0.0, tile: BONES, front: BONES + 1.0 })
+            // ribs over a spine
+            put(mut out, mut n, e, Part { px: 0.0, py: 1.13, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.05, hy: 0.38, hz: 0.05, pitch: 0.0, tile: BONES, front: BONES })
+            for k in 0..3u32 { put(mut out, mut n, e, Part { px: 0.0, py: 1.42 - k.to_f64() * 0.15, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.22 - k.to_f64() * 0.03, hy: 0.045, hz: 0.11, pitch: 0.0, tile: BONES, front: BONES }) }
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.78, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.17, hy: 0.05, hz: 0.09, pitch: 0.0, tile: BONES, front: BONES })
+            for k in 0..2u32 {
+                let x = if k == 0 { 0.11 } else { -0.11 }
+                let w = if k == 0 { a } else { -a }
+                put(mut out, mut n, e, Part { px: x, py: 0.76, pz: 0.0, oy: -0.38, oz: 0.0, hx: 0.055, hy: 0.38, hz: 0.055, pitch: w, tile: BONES, front: BONES })
+                put(mut out, mut n, e, Part { px: x * 2.5, py: 1.42, pz: 0.0, oy: -0.3, oz: 0.0, hx: 0.05, hy: 0.33, hz: 0.05, pitch: 1.45, tile: BONES, front: BONES })
+            }
+            let bow = icon(core.item.BOW).to_f32()
+            put(mut out, mut n, e, bow_part(0.275, 1.42, 1.45, bow))
         } else {
             put(mut out, mut n, e, Part { px: 0.0, py: 1.7, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.24, hz: 0.24, pitch: 0.0, tile: SKIN + 2.0, front: SKIN + 5.0 })
             put(mut out, mut n, e, Part { px: 0.0, py: 1.1, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.36, hz: 0.12, pitch: 0.0, tile: SKIN + 3.0, front: SKIN + 3.0 })
@@ -199,6 +224,16 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
         let y = 0.2 + (age * 0.1).sin() * 0.06
         let h: f64 = if cube { 0.125 } else { 0.2 }
         put(mut out, mut n, e, Part { px: 0.0, py: y, pz: 0.0, oy: 0.0, oz: 0.0, hx: h, hy: h, hz: if cube { h } else { 0.015 }, pitch: 0.0, tile, front: tile })
+    }
+    for a in g.arrows {
+        if flat(a.pos, g.me.body.pos) > SIGHT { continue }
+        let pos = between(a.prev, a.pos, t)
+        let e = Pose { pos, yaw: a.yaw, light: g.grid.light_at(cell_of(pos.x), cell_of(pos.y), cell_of(pos.z)), tint: 0.0 }
+        let wood = core.block.texture(core.block.LOG, 0).to_f32()
+        let tip = core.block.texture(core.block.COBBLE, 0).to_f32()
+        put(mut out, mut n, e, Part { px: 0.0, py: 0.0, pz: 0.0, oy: 0.0, oz: 0.3, hx: 0.022, hy: 0.022, hz: 0.3, pitch: a.pitch, tile: wood, front: wood })
+        put(mut out, mut n, e, Part { px: 0.0, py: 0.0, pz: 0.0, oy: 0.0, oz: 0.02, hx: 0.04, hy: 0.04, hz: 0.05, pitch: a.pitch, tile: tip, front: tip })
+        put(mut out, mut n, e, Part { px: 0.0, py: 0.0, pz: 0.0, oy: 0.0, oz: 0.53, hx: 0.06, hy: 0.06, hz: 0.07, pitch: a.pitch, tile: FLEECE, front: FLEECE })
     }
     if g.me.dig is .Some(h) && g.me.dig_progress > 0.0 {
         let pos = Vec3 { x: h.x.to_f64() + 0.5, y: h.y.to_f64(), z: h.z.to_f64() + 0.5 }

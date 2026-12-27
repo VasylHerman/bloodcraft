@@ -46,7 +46,7 @@ pub fn Game.lie_down(mut g: Game, c: Cell) {
     }
     for m in g.mobs {
         let p = m.body.pos
-        if m.kind == ZOMBIE && m.dying == 0 && (p.x - g.me.body.pos.x).abs() < 8.0 && (p.z - g.me.body.pos.z).abs() < 8.0 && (p.y - g.me.body.pos.y).abs() < 5.0 {
+        if is_hostile(m.kind) && m.dying == 0 && (p.x - g.me.body.pos.x).abs() < 8.0 && (p.z - g.me.body.pos.z).abs() < 8.0 && (p.y - g.me.body.pos.y).abs() < 5.0 {
             g.tell(NOTE_DANGER)
             return
         }
