@@ -47,6 +47,12 @@ const x1 = await p.evaluate(() => [...game.view().slice(0, 3)])
 assert.ok(Math.hypot(x1[0] - x0[0], x1[2] - x0[2]) > 0.8, 'walks')
 
 // dig down, pick it up
+// mid-block, or the drop stays out of reach
+await p.evaluate(() => {
+  const { w, h, saveBuf, SAVE } = game, n = w.e.bc_save(h, saveBuf, SAVE), at = w.view('f64', saveBuf + 16, 3)
+  at[0] = Math.floor(at[0]) + 0.5; at[2] = Math.floor(at[2]) + 0.5
+  if (!w.e.bc_load(h, saveBuf, n)) throw Error('load')
+})
 await p.evaluate(() => { game.input.pitch = -1.5 })
 await p.mouse.move(400, 300); await p.mouse.down()
 await until(p, () => game.hud()[9] > 0)
