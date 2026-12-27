@@ -1,6 +1,7 @@
 // The server in memory with real sockets: joining, seeing each other, delay, bad messages, coming back.
 import assert from 'node:assert/strict'
 import { startServer, join, until, sleep, newKey } from './lib/guest.mjs'
+import { gather } from '../web/backup.js'
 
 const s = await startServer({ MEMORY: '1' })
 try {
@@ -26,6 +27,16 @@ try {
   await until('own copy', () => a.block(x, floor, zz) === 0)
   const c = await join(s, world, { name: 'Cy' })
   await until('late copy', () => c.block(x, floor, zz) === 0)
+
+  // the whole world as one player's own
+  const file = (world, key) => fetch(`${s.url}/api/file`, { method: 'POST', body: JSON.stringify({ world, key }) })
+  assert.equal((await file(world, newKey())).status, 403); assert.equal((await file('A'.repeat(22), a.key)).status, 403); assert.equal((await fetch(`${s.url}/api/file`, { method: 'POST', body: 'x' })).status, 400)
+  const [got, again] = await Promise.all([file(world, a.key), file(world, a.key)]); assert.deepEqual([got.status, again.status].sort(), [200, 429])
+  const m = gather(await (got.ok ? got : again).arrayBuffer()), { e: copied, view, alloc } = a.w, h = copied.bc_init(1, 3), buf = alloc(49152 * 4), cells = alloc(32768)
+  view('u32', buf, m.words.length).set(m.words); assert.ok(copied.bc_load(h, buf, m.words.length))
+  const own = m.chunks.find(([cx, cz]) => cx === x >> 4 && cz === zz >> 4); view('u8', buf, own[2].length).set(own[2]); assert.ok(copied.bc_decode(buf, own[2].length, cells, 32768))
+  assert.equal(view('u8', cells, 32768)[(zz & 15) << 11 | (x & 15) << 7 | floor], 0)
+  const pos = new Float64Array(m.words.slice(4, 10).buffer); assert.ok(Math.hypot(pos[0] - a.eye()[0], pos[2] - a.eye()[2]) < 0.6)
 
   // four at most
   const d = await join(s, world); assert.equal(d.ended, null); assert.match((await join(s, world)).ended, /full/)

@@ -1,6 +1,6 @@
 // Two real pages in one shared world.
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { serve } from '../scripts/serve.mjs'
 import { startServer, until } from './lib/guest.mjs'
@@ -36,7 +36,12 @@ try {
   await c.keyboard.press('Escape'); await c.waitForSelector('#menu:not([hidden])')
   const t = await c.evaluate(() => game.hud()[95]); await c.waitForTimeout(500); assert.ok(await c.evaluate(() => game.hud()[95]) > t)
   assert.match(await c.textContent('#saved'), /2 of 4/)
+  // the whole world in a file
+  await c.setViewportSize({ width: 640, height: 900 }); const [down] = await Promise.all([c.waitForEvent('download'), c.click('#keep')]), file = await down.path()
+  await c.screenshot({ path: 'test-results/keep.png' })
   await c.click('#quit'); await c.waitForSelector('#start:not([hidden])'); assert.match(await c.textContent('#worlds'), /Shared world 1 /)
+  await c.setInputFiles('#file', { name: 'x.world', mimeType: 'application/octet-stream', buffer: readFileSync(file) }); await c.waitForURL(/seed=1/); await c.goto(`${base}?seed=1&rd=3&debug`)
+  await c.waitForSelector('body[data-ready],body[data-error]', { timeout: 30000 }); assert.equal(await c.evaluate(() => document.body.dataset.error), undefined); assert.equal(await hole(c, under), 0)
   await until('label gone', () => a.evaluate((l) => !document.querySelector(l), label))
   // server gone: said so, and no crash
   await api.stop(); await a.waitForSelector('#line:not([hidden])'); assert.equal(await a.evaluate(() => document.body.dataset.error), undefined)

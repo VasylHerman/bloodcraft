@@ -7,7 +7,7 @@ import { createAudio } from './audio.js'
 import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 import { createNet } from './net.js'
-import { pack, unpack } from './backup.js'
+import { pack, unpack, gather } from './backup.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
 const TICK = 50, HUD = 104, BOXES = 1024, SAVE = 49152, ENCODED = 34825
@@ -71,8 +71,7 @@ else {
     const f = document.createElement('button'); f.type = 'button'; f.textContent = 'Save to file'; f.dataset.file = w.seed
     f.onclick = async () => {
       try {
-        const a = document.createElement('a'); a.href = URL.createObjectURL(await pack(await store.dump(w.seed))); a.download = `bloodcraft-${w.seed}.world`; a.click()
-        setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+        await download(await store.dump(w.seed))
       } catch (err) { $('saved').textContent = `The file could not be made: ${err.message}` }
     }
     const row = document.createElement('div'); row.className = 'row'; row.append(b, f); $('worlds').append(row)
@@ -91,6 +90,11 @@ else {
   document.body.dataset.menu = '1'
 }
 
+async function download(world) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await pack(world)); a.download = `bloodcraft-${world.seed}.world`; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+}
+
 function shared() { try { return JSON.parse(remember('bloodcraft-shared') ?? '[]') } catch { return [] } }
 
 async function visit(world) {
@@ -106,10 +110,10 @@ async function visit(world) {
   })
   const seed = await new Promise((ok) => net.peek(ok))
   remember('bloodcraft-shared', JSON.stringify([{ world, seed, at: Date.now() }, ...shared().filter(x => x.world !== world)].slice(0, 20)))
-  await play(seed, net)
+  await play(seed, net, { world, key })
 }
 
-async function play(seed, net) {
+async function play(seed, net, me) {
   const module = await WebAssembly.compileStreaming(fetch('game.wasm')), w = open(module), e = w.e
   const px = w.alloc(160 * 1024), count = e.bc_paint(px, 160 * 256), itemPtr = w.alloc(640)
   e.bc_items(itemPtr, 160)
@@ -146,6 +150,18 @@ async function play(seed, net) {
     })
     $('link').hidden = false; $('quit').textContent = 'Leave'
     $('link').onclick = async () => { try { await navigator.clipboard.writeText(location.href); $('link').textContent = 'Copied' } catch { prompt('Send this to your friends:', location.href) } }
+  }
+  $('keep').hidden = !net
+  $('keep').onclick = async () => {
+    $('keep').disabled = true; $('saved').textContent = 'Saving the world to a file…'
+    try {
+      const r = await fetch('api/file', { method: 'POST', body: JSON.stringify(me) })
+      if (!r.ok) throw Error((await r.json().catch(() => ({}))).error ?? 'the server did not answer')
+      const { words, chunks } = gather(await r.arrayBuffer()), { yaw, pitch, selected } = input.state
+      await download({ seed, saved: Date.now(), player: { words, yaw, pitch, selected }, chunks })
+      $('saved').textContent = 'Saved. Load the file from the start menu to play a copy alone.'
+    } catch (err) { $('saved').textContent = `The file could not be made: ${err.message}` }
+    $('keep').disabled = false
   }
   const labels = Array.from({ length: 4 }, () => { const d = document.createElement('div'); d.hidden = true; $('names').append(d); return d }), friends = w.alloc(128)
   function label(t) {

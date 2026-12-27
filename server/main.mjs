@@ -40,7 +40,7 @@ async function enter(peer, m) {
   const i = world.guard(() => world.join(peer))
   if (i === -1) return peer.close(4002, 'This world is full.')
   if (i === -2) return peer.close(4005, 'Your saved player is unreadable. It was left as it is.')
-  if (i >= 0) peer.world = world
+  if (i >= 0) { peer.world = world; peer.link = m.world }
 }
 
 const json = (o, status = 200) => Response.json(o, { status, headers: { 'cache-control': 'no-store' } })
@@ -68,6 +68,19 @@ const server = Bun.serve({
         await store.create(hash(world), seed)
         return json({ world })
       } catch (err) { log('new world failed:', err.message); return json({ error: 'The server cannot reach its storage. Try again soon.' }, 503) }
+    }
+    if (pathname === '/api/file' && req.method === 'POST') {
+      if (env.ORIGIN && req.headers.get('origin') !== env.ORIGIN) return json({ error: 'wrong origin' }, 403)
+      let m; try { m = await req.json() } catch { return json({ error: 'bad request' }, 400) }
+      const key = hash(String(m?.key)), peer = [...sockets].find(p => p.world && p.key === key && p.link === String(m.world))
+      if (!peer) return json({ error: 'Join the world first.' }, 403)
+      if (peer.copying || Date.now() - (peer.copied ?? 0) < 10000) return json({ error: 'Wait a few seconds before saving again.' }, 429)
+      peer.copying = true; peer.copied = Date.now()
+      const parts = peer.world.copy(peer), over = () => { peer.copying = false }
+      return new Response(new ReadableStream({
+        async pull(c) { try { const { done, value } = await parts.next(); if (done) { over(); c.close() } else c.enqueue(value) } catch (err) { over(); log('a file was not finished:', err.message); c.error(err) } },
+        cancel() { over(); return parts.return() },
+      }), { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } })
     }
     if (pathname === '/api/status') return json(await status())
     return json({ error: 'not found' }, 404)

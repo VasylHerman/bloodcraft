@@ -11,6 +11,18 @@ export async function pack({ seed, saved, player, chunks }) {
   return through(new Blob([text]), new CompressionStream('gzip')).blob()
 }
 
+// What the server sends for a shared world, see `copy` in server/world.mjs.
+export function gather(buffer) {
+  const chunks = new Map()
+  for (let at = 0; at + 12 <= buffer.byteLength;) {
+    const [cx, cz, n] = new Int32Array(buffer, at, 3); at += 12
+    if (n < 0) { if (at - n * 4 !== buffer.byteLength) break; return { words: new Uint32Array(buffer, at, -n), chunks: [...chunks.values()] } }
+    if (at + n > buffer.byteLength) break
+    chunks.set(`${cx},${cz}`, [cx, cz, new Uint8Array(buffer, at, n)]); at += n + 3 & ~3
+  }
+  throw Error('The server did not send all of it.')
+}
+
 export async function unpack(file, module) {
   let m
   try {

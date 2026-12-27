@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { startServer, join, until, sleep } from './lib/guest.mjs'
+import { gather } from '../web/backup.js'
 
 const docker = (...a) => execFileSync('docker', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 try { docker('info') } catch { console.log('store: SKIPPED, docker is not running'); process.exit(0) }
@@ -21,6 +22,13 @@ try {
   s = await startServer(env)
   const b = await join(s, world, { key: a.key })
   assert.equal(b.block(x, floor, z), 0); assert.deepEqual(b.slot(0), had); assert.equal(b.hud()[0], hp)
+
+  // a file holds every stored chunk, also over several pages of them
+  const stored = () => Number(docker('exec', name, 'psql', '-U', 'postgres', '-Atc', 'select count(*) from chunks'))
+  docker('exec', name, 'psql', '-U', 'postgres', '-qc', 'insert into chunks select world, 500 + g / 20, g % 20 - 10, cells from generate_series(0, 249) g, (select * from chunks limit 1) c')
+  const copy = await fetch(`${s.url}/api/file`, { method: 'POST', body: JSON.stringify({ world, key: a.key }) }), m = gather(await copy.arrayBuffer())
+  assert.equal(new Set(m.chunks.map(c => `${c[0]},${c[1]}`)).size, m.chunks.length); assert.ok(m.chunks.length >= 251 && m.chunks.length >= stored(), `${m.chunks.length} of ${stored()}`)
+  assert.ok(m.chunks.some(c => c[0] === x >> 4 && c[1] === z >> 4))
 
   // no database: play goes on, saving waits
   docker('pause', name); b.buttons = 1 | 16

@@ -10,6 +10,7 @@ export function memoryStore() {
     async count() { store.check(); return worlds.length },
     async changed(id) { store.check(); return [...worlds[id - 1].chunks.keys()].map(k => k.split(',').map(Number)) },
     async chunk(id, cx, cz) { store.check(); return worlds[id - 1].chunks.get(`${cx},${cz}`) },
+    async page(id, [x, z], n) { store.check(); return [...worlds[id - 1].chunks].map(([k, b]) => [...k.split(',').map(Number), b]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).filter(([cx, cz]) => cx > x || (cx === x && cz > z)).slice(0, n) },
     async player(id, key) { store.check(); return worlds[id - 1].players.get(String(key))?.state ?? null },
     async commit(id, state, chunks, players) {
       store.check()
@@ -33,6 +34,7 @@ export async function postgresStore(url) {
     async count() { return Number((await sql`select count(*) as n from worlds`)[0].n) },
     async changed(id) { return (await sql`select cx, cz from chunks where world = ${id}`).map(r => [r.cx, r.cz]) },
     async chunk(id, cx, cz) { const [r] = await sql`select cells from chunks where world = ${id} and cx = ${cx} and cz = ${cz}`; if (!r) throw Error(`chunk ${cx},${cz} is missing`); return r.cells },
+    async page(id, [x, z], n) { return (await sql`select cx, cz, cells from chunks where world = ${id} and (cx, cz) > (${x}::int, ${z}::int) order by cx, cz limit ${n}`).map(r => [r.cx, r.cz, r.cells]) },
     async player(id, key) { return (await sql`select state from players where world = ${id} and key = ${key}`)[0]?.state ?? null },
     async commit(id, state, chunks, players) {
       await sql.begin(async (t) => {

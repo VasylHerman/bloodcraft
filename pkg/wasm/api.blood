@@ -191,6 +191,17 @@ pub fn bc_save_player(h: u64, i: u32, mut out: [u32]) -> u32 {
     g.save_player(i.to_u64(), mut out).to_u32()
 }
 
+/// The whole world as a single-player save for player `i`. Returns the number of words.
+@export("bc_export")
+pub fn bc_export(h: u64, i: u32, mut out: [u32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let k = i.to_u64()
+    if k >= g.players.len() || !g.is_here(k) { return 0 }
+    g.focus(k)
+    g.save(mut out).to_u32()
+}
+
 /// A tick is `bc_start`, any number of `bc_play` and `bc_do`, `bc_finish`, then `bc_state` for everybody.
 @export("bc_start")
 pub fn bc_start(h: u64) {

@@ -19,7 +19,7 @@ export class World {
 
   constructor(module, store, row, log) {
     const w = this.w = open(module), e = this.e = w.e
-    Object.assign(this, { store, id: row.id, seed: row.seed, log, players: new Map(), changed: new Set(), staged: new Map(), known: new Map(), reading: new Set(), ticks: [], loads: [], saving: null, savedAt: Date.now(), failed: null, saveError: null })
+    Object.assign(this, { store, id: row.id, seed: row.seed, log, players: new Map(), changed: new Set(), staged: new Map(), known: new Map(), reading: new Set(), copies: new Set(), ticks: [], loads: [], saving: null, savedAt: Date.now(), failed: null, saveError: null })
     this.at = w.alloc(8); this.cells = w.alloc(CHUNK); this.enc = w.alloc(ENCODED); this.saveBuf = w.alloc(SAVE * 4); this.state = w.alloc(STATE * 4)
     this.h = e.bc_open(row.seed, RADIUS)
   }
@@ -174,9 +174,23 @@ export class World {
   drain() {
     const { e, h, w } = this
     for (let n; (n = e.bc_next_save(h, this.at, 2, this.cells, CHUNK, this.enc, ENCODED));) {
-      const k = keyOf(...w.view('i32', this.at, 2))
-      this.changed.add(k); this.staged.set(k, w.view('u8', this.enc, n).slice())
+      const k = keyOf(...w.view('i32', this.at, 2)), bytes = w.view('u8', this.enc, n).slice()
+      this.changed.add(k); this.staged.set(k, bytes)
+      for (const c of this.copies) c.set(k, bytes)
     }
+  }
+
+  // Everything as records of cx, cz, length and bytes; later ones win. Last: 0, 0, minus the number of save words.
+  async *copy(peer) {
+    const fresh = new Map(this.staged), record = (a, b, n, bytes) => { const r = Buffer.alloc(12 + (bytes.length + 3 & ~3)); [a, b, n].forEach((v, i) => r.writeInt32LE(v, i * 4)); r.set(bytes, 12); return r }
+    this.copies.add(fresh)
+    try {
+      for (let rows, last = [-(2 ** 31), 0]; (rows = await this.store.page(this.id, last, 100)).length; last = rows.at(-1)) yield Buffer.concat(rows.map(([cx, cz, b]) => record(cx, cz, b.length, b)))
+      let words
+      if (this.players.get(peer.place) === peer) this.guard(() => { this.drain(); words = this.w.view('u8', this.saveBuf, this.e.bc_export(this.h, peer.place, this.saveBuf, SAVE) * 4).slice() })
+      if (!words?.length) throw Error('the player left')
+      yield Buffer.concat([...[...fresh].map(([k, b]) => record(...k.split(',').map(Number), b.length, b)), record(0, 0, -words.length / 4, words)])
+    } finally { this.copies.delete(fresh) }
   }
 
   // One transaction; what fails stays staged for the next try.
