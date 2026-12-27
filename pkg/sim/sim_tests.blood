@@ -1,85 +1,85 @@
 namespace sim
 
 /// Flat stone up to y = 10 over 5 x 5 chunks, player standing at (24.5, 11, 24.5).
-priv fn arena() -> Game {
+fn arena() -> Game {
     let g = Game.new(1, 2)
     let c = Vec.filled<u8>(world.CHUNK_CELLS, core.block.AIR)
     for z in 0..16i32 { for x in 0..16i32 { for y in 0..=10i32 { c[world.cell(x, y, z)] = core.block.STONE } } }
     for z in -1..=3i32 { for x in -1..=3i32 { g.grid.insert(x, z, c) } }
-    g.body.pos = Vec3 { x: 24.5, y: 11.0, z: 24.5 }
-    g.landing = false
+    g.me.body.pos = Vec3 { x: 24.5, y: 11.0, z: 24.5 }
+    g.me.landing = false
     g.time = 6000
     run(mut g, 3)
     g
 }
 
-priv fn run(mut g: Game, ticks: u64) { for _ in 0..ticks { g.tick() } }
+fn run(mut g: Game, ticks: u64) { for _ in 0..ticks { g.tick() } }
 priv fn near(a: f64, b: f64, e: f64) -> bool { (a - b).abs() < e }
-priv fn put_block(mut g: Game, x: i32, y: i32, z: i32, b: u8) { let _ = g.set_block(x, y, z, b) }
+fn put_block(mut g: Game, x: i32, y: i32, z: i32, b: u8) { let _ = g.set_block(x, y, z, b) }
 
 test "jump apex is 1.252 blocks" {
     let g = arena()
-    assert g.body.on_ground
-    g.buttons = JUMP
+    assert g.me.body.on_ground
+    g.me.buttons = JUMP
     let top: f64 = 0.0
     for _ in 0..12u32 {
         g.tick()
-        top = std.f64.max(top, g.body.pos.y)
+        top = std.f64.max(top, g.me.body.pos.y)
     }
     assert near(top - 11.0, 1.2522, 0.0005)
 }
 
 test "fall distance follows (v - 0.08) * 0.98" {
     let g = arena()
-    g.body.pos.y = 100.0
-    g.body.vel = Vec3 {}
+    g.me.body.pos.y = 100.0
+    g.me.body.vel = Vec3 {}
     let y: f64 = 100.0
     let v: f64 = 0.0
     for _ in 0..40u32 {
         g.tick()
         y += v
         v = (v - 0.08) * 0.98
-        assert near(g.body.pos.y, y, 0.000001)
+        assert near(g.me.body.pos.y, y, 0.000001)
     }
 }
 
 test "walking, sprinting and sneaking speeds" {
     for (keys, speed) in [(FORWARD, 4.317f64), (FORWARD | SPRINT, 5.612), (FORWARD | SNEAK, 1.295)] {
         let g = arena()
-        g.body.pos.z = 40.5
-        g.buttons = keys
+        g.me.body.pos.z = 40.5
+        g.me.buttons = keys
         run(mut g, 30)
-        let z = g.body.pos.z
+        let z = g.me.body.pos.z
         run(mut g, 20)
-        assert near(z - g.body.pos.z, speed, 0.002)
+        assert near(z - g.me.body.pos.z, speed, 0.002)
     }
 }
 
 test "walls stop the player exactly at their face" {
     let g = arena()
     for y in 11..14i32 { for x in 20..29i32 { put_block(mut g, x, y, 20, core.block.STONE) } }
-    g.buttons = FORWARD
+    g.me.buttons = FORWARD
     run(mut g, 40)
-    assert near(g.body.pos.z, 21.3, 0.0001)
+    assert near(g.me.body.pos.z, 21.3, 0.0001)
 }
 
 test "sneaking stops at edges, walking does not" {
     for keys in [FORWARD | SNEAK, FORWARD] {
         let g = arena()
         for z in 10..22i32 { for x in 20..29i32 { for y in 5..=10i32 { put_block(mut g, x, y, z, core.block.AIR) } } }
-        g.buttons = keys
+        g.me.buttons = keys
         run(mut g, 80)
-        assert (g.body.pos.y == 11.0) == (keys & SNEAK != 0)
+        assert (g.me.body.pos.y == 11.0) == (keys & SNEAK != 0)
     }
 }
 
 test "fall damage starts after three blocks" {
     for (height, lost) in [(3.0f64, 0.0f64), (4.0, 1.0), (10.0, 7.0)] {
         let g = arena()
-        g.saturation = 0.0
-        g.body.pos.y = 11.0 + height
+        g.me.saturation = 0.0
+        g.me.body.pos.y = 11.0 + height
         run(mut g, 50)
-        assert near(20.0 - g.health, lost, 0.01)
+        assert near(20.0 - g.me.health, lost, 0.01)
     }
 }
 
@@ -98,9 +98,9 @@ test "raycast finds the face and respects reach" {
 priv fn dig_ticks(b: u8, item: u8) -> u32 {
     let g = arena()
     put_block(mut g, 24, 10, 24, b)
-    g.pitch = -1.57
-    g.slots[0] = core.item.Stack { id: item, n: 1 }
-    g.buttons = ATTACK
+    g.me.pitch = -1.57
+    g.me.slots[0] = core.item.Stack { id: item, n: 1 }
+    g.me.buttons = ATTACK
     let n: u32 = 0
     while g.grid.get(24, 10, 24) == b && n < 1000 {
         g.tick()
@@ -120,14 +120,14 @@ test "mining times" {
 
 test "drops: mined stone becomes cobble and is picked up" {
     let g = arena()
-    g.pitch = -1.57
-    g.slots[0] = core.item.Stack { id: core.item.TOOL, n: 1 }
-    g.buttons = ATTACK
+    g.me.pitch = -1.57
+    g.me.slots[0] = core.item.Stack { id: core.item.TOOL, n: 1 }
+    g.me.buttons = ATTACK
     run(mut g, 24)
-    g.buttons = 0
+    g.me.buttons = 0
     run(mut g, 60)
-    assert g.slots[1].id == core.block.COBBLE && g.drops.len() == 0
-    assert g.slots[0].dmg == 1
+    assert g.me.slots[1].id == core.block.COBBLE && g.drops.len() == 0
+    assert g.me.slots[0].dmg == 1
 }
 
 test "bare hands get nothing from stone" {
@@ -137,25 +137,25 @@ test "bare hands get nothing from stone" {
 
 test "tools wear out" {
     let g = arena()
-    g.slots[0] = core.item.Stack { id: core.item.TOOL, n: 1, dmg: 58 }
-    g.pitch = -1.57
-    g.buttons = ATTACK
+    g.me.slots[0] = core.item.Stack { id: core.item.TOOL, n: 1, dmg: 58 }
+    g.me.pitch = -1.57
+    g.me.buttons = ATTACK
     run(mut g, 24)
-    assert g.slots[0].n == 0
+    assert g.me.slots[0].n == 0
 }
 
 test "placing needs room and uses one item" {
     let g = arena()
-    g.slots[0] = core.item.Stack { id: core.block.PLANKS, n: 2 }
-    g.pitch = -1.57
-    g.buttons = USE
-    g.pressed = USE
+    g.me.slots[0] = core.item.Stack { id: core.block.PLANKS, n: 2 }
+    g.me.pitch = -1.57
+    g.me.buttons = USE
+    g.me.pressed = USE
     g.tick()
-    assert g.grid.get(24, 11, 24) == core.block.AIR && g.slots[0].n == 2
-    g.pitch = -0.7
-    g.pressed = USE
+    assert g.grid.get(24, 11, 24) == core.block.AIR && g.me.slots[0].n == 2
+    g.me.pitch = -0.7
+    g.me.pressed = USE
     g.tick()
-    assert g.slots[0].n == 1
+    assert g.me.slots[0].n == 1
     let found = false
     for z in 20..24i32 { if g.grid.get(24, 11, z) == core.block.PLANKS { found = true } }
     assert found
@@ -177,18 +177,18 @@ test "torches hang on walls" {
         let g = arena()
         let (dx, dz) = DIRS[dir]
         put_block(mut g, 24 + dx * 2, 12, 24 + dz * 2, core.block.STONE)
-        g.slots[0] = core.item.Stack { id: core.block.TORCH, n: 2 }
-        g.yaw = yaw
-        g.pressed = USE
+        g.me.slots[0] = core.item.Stack { id: core.block.TORCH, n: 2 }
+        g.me.yaw = yaw
+        g.me.pressed = USE
         g.tick()
         assert g.grid.get(24 + dx, 12, 24 + dz) == core.block.WALL_TORCH + dir.to_u8()
-        assert g.slots[0].n == 1 && g.grid.light_at(24, 12, 24) & 15 == 13
+        assert g.me.slots[0].n == 1 && g.grid.light_at(24, 12, 24) & 15 == 13
         // losing the floor does not matter, losing the wall does
         put_block(mut g, 24 + dx, 10, 24 + dz, core.block.AIR)
         run(mut g, 5)
         assert g.drops.len() == 0
-        g.slots[0] = core.item.Stack {}
-        g.body.pos = Vec3 { x: 24.5 - dx.to_f64() * 6.0, y: 11.0, z: 24.5 - dz.to_f64() * 6.0 }
+        g.me.slots[0] = core.item.Stack {}
+        g.me.body.pos = Vec3 { x: 24.5 - dx.to_f64() * 6.0, y: 11.0, z: 24.5 - dz.to_f64() * 6.0 }
         put_block(mut g, 24 + dx * 2, 12, 24 + dz * 2, core.block.AIR)
         run(mut g, 3)
         assert g.grid.get(24 + dx, 12, 24 + dz) == core.block.AIR
@@ -198,17 +198,17 @@ test "torches hang on walls" {
 
 test "torches stand on floors and refuse ceilings" {
     let g = arena()
-    g.slots[0] = core.item.Stack { id: core.block.TORCH, n: 2 }
+    g.me.slots[0] = core.item.Stack { id: core.block.TORCH, n: 2 }
     put_block(mut g, 24, 14, 24, core.block.STONE)
-    g.pitch = 1.5
-    g.pressed = USE
+    g.me.pitch = 1.5
+    g.me.pressed = USE
     g.tick()
-    assert g.slots[0].n == 2 && g.grid.get(24, 13, 24) == core.block.AIR
-    g.pitch = -0.9
-    g.pressed = USE
-    g.use_wait = 0
+    assert g.me.slots[0].n == 2 && g.grid.get(24, 13, 24) == core.block.AIR
+    g.me.pitch = -0.9
+    g.me.pressed = USE
+    g.me.use_wait = 0
     g.tick()
-    assert g.slots[0].n == 1 && count_blocks(g, core.block.TORCH) == 1
+    assert g.me.slots[0].n == 1 && count_blocks(g, core.block.TORCH) == 1
 }
 
 test "doors are placed whole and removed whole" {
@@ -217,7 +217,7 @@ test "doors are placed whole and removed whole" {
     assert made.id == core.block.DOOR && made.n == 3
     let g = arena()
     for k in 0..4u64 {
-        g.yaw = k.to_f64() * std.f64.PI / 2.0
+        g.me.yaw = k.to_f64() * std.f64.PI / 2.0
         assert g.place_door(20, 11, 20)
         run(mut g, 5)
         assert core.block.is_door(g.grid.get(20, 11, 20)) && g.grid.get(20, 12, 20) == g.grid.get(20, 11, 20)
@@ -247,40 +247,40 @@ priv fn doorway() -> Game {
 
 test "a shut door stops the player" {
     let g = doorway()
-    g.buttons = FORWARD
+    g.me.buttons = FORWARD
     run(mut g, 60)
-    assert near(g.body.pos.z, 21.0 + HALF, 0.000001)
+    assert near(g.me.body.pos.z, 21.0 + HALF, 0.000001)
     // and from behind, at the panel itself
-    g.body.pos = Vec3 { x: 24.5, y: 11.0, z: 18.0 }
-    g.buttons = BACK
+    g.me.body.pos = Vec3 { x: 24.5, y: 11.0, z: 18.0 }
+    g.me.buttons = BACK
     run(mut g, 60)
-    assert near(g.body.pos.z, 20.8125 - HALF, 0.000001)
+    assert near(g.me.body.pos.z, 20.8125 - HALF, 0.000001)
 }
 
 test "an open door lets the player through" {
     let g = doorway()
-    g.body.pos.z = 22.5
-    g.pressed = USE
+    g.me.body.pos.z = 22.5
+    g.me.pressed = USE
     g.tick()
     assert !core.block.is_shut(g.grid.get(24, 11, 20)) && !core.block.is_shut(g.grid.get(24, 12, 20))
-    g.buttons = FORWARD
+    g.me.buttons = FORWARD
     run(mut g, 60)
-    assert g.body.pos.z < 19.0
-    assert g.body.pos.x == 24.5
+    assert g.me.body.pos.z < 19.0
+    assert g.me.body.pos.x == 24.5
 }
 
 test "doors swing through bodies" {
     let g = doorway()
     g.swing_door(24, 12, 20)
-    g.body.pos = Vec3 { x: 24.5, y: 11.0, z: 20.7 }
+    g.me.body.pos = Vec3 { x: 24.5, y: 11.0, z: 20.7 }
     g.swing_door(24, 11, 20)
     assert core.block.is_shut(g.grid.get(24, 11, 20)) && core.block.is_shut(g.grid.get(24, 12, 20))
     run(mut g, 5)
-    assert g.body.pos == Vec3 { x: 24.5, y: 11.0, z: 20.7 }
-    assert g.body.pos == Vec3 { x: 24.5, y: 11.0, z: 20.7 }
-    g.buttons = BACK
+    assert g.me.body.pos == Vec3 { x: 24.5, y: 11.0, z: 20.7 }
+    assert g.me.body.pos == Vec3 { x: 24.5, y: 11.0, z: 20.7 }
+    g.me.buttons = BACK
     run(mut g, 30)
-    assert g.body.pos.z > 21.5
+    assert g.me.body.pos.z > 21.5
 }
 
 test "clicks pass an open doorway" {
@@ -301,21 +301,21 @@ test "zombies stay behind a shut door" {
         let g = doorway()
         if open { g.swing_door(24, 11, 20) }
         g.time = 18000
-        g.body.pos.z = 21.4
+        g.me.body.pos.z = 21.4
         g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 24.5, y: 11.0, z: 17.5 }))
         for _ in 0..200u32 {
             g.mobs.truncate(1)
             g.tick()
         }
-        assert (g.health < 20.0) == open
+        assert (g.me.health < 20.0) == open
     }
 }
 
 test "double doors mirror" {
     for k in 0..4u64 {
         let g = arena()
-        g.yaw = k.to_f64() * std.f64.PI / 2.0
-        let d = facing(g.yaw, 0.0)
+        g.me.yaw = k.to_f64() * std.f64.PI / 2.0
+        let d = facing(g.me.yaw, 0.0)
         // to the right of the view
         let rx = (-d.z).round().to_i32()
         let rz = d.x.round().to_i32()
@@ -344,7 +344,7 @@ test "zombies bang on doors" {
     for near_side in [false, true] {
         let g = doorway()
         g.time = 18000
-        g.body.pos.z = if near_side { 17.5 } else { 23.5 }
+        g.me.body.pos.z = if near_side { 17.5 } else { 23.5 }
         let from = Vec3 { x: 24.5, y: 11.0, z: if near_side { 23.5 } else { 17.5 } }
         g.mobs.push(Mob.new(ZOMBIE, from))
         let knocks: u32 = 0
@@ -352,11 +352,11 @@ test "zombies bang on doors" {
         for t in 0..12000u32 {
             g.mobs.truncate(1)
             g.time = 18000
-            g.health = 20.0
-            g.body.pos.z = if near_side { 17.5 } else { 23.5 }
+            g.me.health = 20.0
+            g.me.body.pos.z = if near_side { 17.5 } else { 23.5 }
             g.events.clear()
             g.tick()
-            for e in g.events { if e & 255 == SND_BANG { knocks += 1 } }
+            for e in g.events { if e.word & 255 == SND_BANG { knocks += 1 } }
             if t < 230 { assert core.block.is_shut(g.grid.get(24, 11, 20)) }
             if g.grid.get(24, 11, 20) == core.block.AIR {
                 broke = t
@@ -372,15 +372,15 @@ test "zombies leave doors alone when there is another way" {
     let g = doorway()
     for x in 26..28i32 { for y in 11..15i32 { put_block(mut g, x, y, 20, core.block.AIR) } }
     g.time = 18000
-    g.body.pos.z = 23.5
+    g.me.body.pos.z = 23.5
     g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 24.5, y: 11.0, z: 17.5 }))
     for _ in 0..200u32 {
         g.mobs.truncate(1)
         g.events.clear()
         g.tick()
-        for e in g.events { assert e & 255 != SND_BANG }
+        for e in g.events { assert e.word & 255 != SND_BANG }
     }
-    assert g.health < 20.0
+    assert g.me.health < 20.0
 }
 
 test "doors survive a save" {
@@ -429,32 +429,32 @@ test "buckets move water" {
     assert craft(grid_of([[i, 0, i], [0, i, 0], [0, 0, 0]])).id == core.item.BUCKET
     let g = arena()
     put_block(mut g, 24, 10, 22, core.block.WATER)
-    g.slots[0] = core.item.Stack { id: core.item.BUCKET, n: 2 }
+    g.me.slots[0] = core.item.Stack { id: core.item.BUCKET, n: 2 }
     // eye 1.62 above the floor, two blocks short of the pool
-    g.pitch = -0.72
-    g.pressed = USE
+    g.me.pitch = -0.72
+    g.me.pressed = USE
     g.tick()
     assert g.grid.get(24, 10, 22) == core.block.AIR
-    assert g.slots[0] == core.item.Stack { id: core.item.BUCKET, n: 1 } && g.slots[1] == core.item.Stack { id: core.item.WATER_BUCKET, n: 1 }
+    assert g.me.slots[0] == core.item.Stack { id: core.item.BUCKET, n: 1 } && g.me.slots[1] == core.item.Stack { id: core.item.WATER_BUCKET, n: 1 }
     // nothing to take now, and holding the button does nothing
-    g.buttons = USE
-    g.pressed = USE
+    g.me.buttons = USE
+    g.me.pressed = USE
     run(mut g, 10)
-    assert g.slots[0].n == 1
-    g.buttons = 0
-    g.selected = 1
-    g.pressed = USE
+    assert g.me.slots[0].n == 1
+    g.me.buttons = 0
+    g.me.selected = 1
+    g.me.pressed = USE
     g.tick()
-    assert g.slots[1] == core.item.Stack { id: core.item.BUCKET, n: 1 } && g.grid.get(24, 10, 22) == core.block.WATER
+    assert g.me.slots[1] == core.item.Stack { id: core.item.BUCKET, n: 1 } && g.grid.get(24, 10, 22) == core.block.WATER
     // flowing water cannot be taken
     let h = arena()
     put_block(mut h, 24, 11, 19, core.block.WATER)
     run(mut h, 40)
-    h.slots[0] = core.item.Stack { id: core.item.BUCKET, n: 1 }
-    h.pitch = -1.0
-    h.pressed = USE
+    h.me.slots[0] = core.item.Stack { id: core.item.BUCKET, n: 1 }
+    h.me.pitch = -1.0
+    h.me.pressed = USE
     h.tick()
-    assert h.slots[0].id == core.item.BUCKET && count_blocks(h, core.block.WATER) == 1
+    assert h.me.slots[0].id == core.item.BUCKET && count_blocks(h, core.block.WATER) == 1
 }
 
 test "flowing water carries things" {
@@ -463,31 +463,31 @@ test "flowing water carries things" {
     for x in 19..29i32 { for z in [23i32, 25] { put_block(mut g, x, 11, z, core.block.STONE) } }
     put_block(mut g, 19, 11, 24, core.block.STONE)
     put_block(mut g, 20, 11, 24, core.block.WATER)
-    g.body.pos = Vec3 { x: 21.5, y: 11.0, z: 24.5 }
+    g.me.body.pos = Vec3 { x: 21.5, y: 11.0, z: 24.5 }
     run(mut g, 40)
-    g.body.pos = Vec3 { x: 21.5, y: 11.0, z: 24.5 }
-    g.body.vel = Vec3 {}
+    g.me.body.pos = Vec3 { x: 21.5, y: 11.0, z: 24.5 }
+    g.me.body.vel = Vec3 {}
     g.mobs.clear()
     g.mobs.push(Mob.new(PIG, Vec3 { x: 21.5, y: 11.0, z: 24.5 }))
     g.mobs[0].think = 10000
     g.drop_at(Vec3 { x: 21.5, y: 11.1, z: 24.5 }, Vec3 {}, core.item.Stack { id: core.item.COAL, n: 1 }, 1000)
     run(mut g, 20)
-    let x = g.body.pos.x
+    let x = g.me.body.pos.x
     run(mut g, 20)
-    assert near(g.body.pos.x - x, 1.4, 0.02) && near(g.body.pos.z, 24.5, 0.000001)
+    assert near(g.me.body.pos.x - x, 1.4, 0.02) && near(g.me.body.pos.z, 24.5, 0.000001)
     assert g.mobs[0].body.pos.x > 22.5 && g.drops[0].body.pos.x > 22.5
     // still water does not push
     let h = arena()
     for z in 23..26i32 { for x in 23..26i32 { put_block(mut h, x, 10, z, core.block.WATER) } }
     run(mut h, 60)
-    assert h.body.pos.x == 24.5 && h.body.pos.z == 24.5
+    assert h.me.body.pos.x == 24.5 && h.me.body.pos.z == 24.5
 }
 
 test "sheep drop wool" {
     for seed in 0..8u64 {
         let g = arena()
         g.rng.s += seed.to_u32()
-        g.body.pos = Vec3 { x: 34.5, y: 11.0, z: 34.5 }
+        g.me.body.pos = Vec3 { x: 34.5, y: 11.0, z: 34.5 }
         g.mobs.push(Mob.new(SHEEP, Vec3 { x: 24.5, y: 11.0, z: 24.5 }))
         g.damage_mob(0, 7.0)
         assert g.drops.len() == 0 && g.mobs[0].dying == 0
@@ -502,7 +502,7 @@ test "sheep drop wool" {
 
 test "version 4 saves still load" {
     let g = arena()
-    g.bed = .Some(Cell { x: 3, y: 11, z: 4 })
+    g.me.bed = .Some(Cell { x: 3, y: 11, z: 4 })
     g.mobs.clear()
     g.mobs.push(Mob.new(PIG, Vec3 { x: 20.5, y: 11.0, z: 30.5 }))
     g.drops.clear()
@@ -514,8 +514,8 @@ test "version 4 saves still load" {
     for i in 0..n - 4 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
     v[0] = 4
     let h = Game.new(1, 2)
-    h.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
-    assert h.load(v) && h.bed == g.bed && h.mobs.len() == 1 && h.mobs[0].kind == PIG && h.slots[WORN].n == 0
+    h.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
+    assert h.load(v) && h.me.bed == g.me.bed && h.mobs.len() == 1 && h.mobs[0].kind == PIG && h.me.slots[WORN].n == 0
 }
 
 test "sheep live on grass by day" {
@@ -542,70 +542,70 @@ test "armour softens hits" {
     let g = arena()
     g.mobs.clear()
     g.take_hit(3.0, .None)
-    assert near(g.health, 17.0, 0.000001)
-    for i in 0..4u8 { g.slots[WORN + i.to_u64()] = core.item.Stack { id: core.item.ARMOR + i, n: 1 } }
+    assert near(g.me.health, 17.0, 0.000001)
+    for i in 0..4u8 { g.me.slots[WORN + i.to_u64()] = core.item.Stack { id: core.item.ARMOR + i, n: 1 } }
     // 15 points: 15 - 4 * 3 / 8 = 13.5, so 46% gets through
     assert g.armor().0 == 15.0
-    g.health = 20.0
-    g.immune = 0
+    g.me.health = 20.0
+    g.me.immune = 0
     g.take_hit(3.0, .None)
-    assert near(g.health, 20.0 - 3.0 * 0.46, 0.000001) && g.slots[WORN].dmg == 1
-    for i in 0..4u8 { g.slots[WORN + i.to_u64()] = core.item.Stack { id: core.item.ARMOR + 8 + i, n: 1 } }
-    g.health = 20.0
-    g.immune = 0
+    assert near(g.me.health, 20.0 - 3.0 * 0.46, 0.000001) && g.me.slots[WORN].dmg == 1
+    for i in 0..4u8 { g.me.slots[WORN + i.to_u64()] = core.item.Stack { id: core.item.ARMOR + 8 + i, n: 1 } }
+    g.me.health = 20.0
+    g.me.immune = 0
     g.take_hit(3.0, .None)
-    assert near(g.health, 20.0 - 3.0 * (1.0 - 19.25 / 25.0), 0.000001)
+    assert near(g.me.health, 20.0 - 3.0 * (1.0 - 19.25 / 25.0), 0.000001)
     // falls ignore it
-    g.health = 20.0
-    g.immune = 0
+    g.me.health = 20.0
+    g.me.immune = 0
     g.hurt(5.0, .None)
-    assert g.health == 15.0
+    assert g.me.health == 15.0
 }
 
 test "armour goes on" {
     let g = arena()
     let cap = core.item.Stack { id: core.item.ARMOR, n: 1, dmg: 9 }
     let boots = core.item.Stack { id: core.item.ARMOR + 11, n: 1 }
-    g.slots[0] = cap
-    g.pitch = 1.0
-    g.pressed = USE
+    g.me.slots[0] = cap
+    g.me.pitch = 1.0
+    g.me.pressed = USE
     g.tick()
-    assert g.slots[0].n == 0 && g.slots[WORN] == cap
+    assert g.me.slots[0].n == 0 && g.me.slots[WORN] == cap
     g.open_screen(POCKET)
-    g.held = boots
+    g.me.held = boots
     g.click(WORN, 0)
-    assert g.held == boots && g.slots[WORN] == cap
+    assert g.me.held == boots && g.me.slots[WORN] == cap
     g.click(WORN + 3, 0)
-    assert g.held.n == 0 && g.slots[WORN + 3] == boots
+    assert g.me.held.n == 0 && g.me.slots[WORN + 3] == boots
     g.click(WORN, 2)
-    assert g.slots[0] == cap && g.slots[WORN].n == 0
+    assert g.me.slots[0] == cap && g.me.slots[WORN].n == 0
     g.click(0, 2)
-    assert g.slots[WORN] == cap
+    assert g.me.slots[WORN] == cap
     // stays on through closing, chests and saving
     g.close_screen()
-    assert g.open_chest_at(24, 11, 22)
+    assert g.open_box(CHEST, Cell { x: 24, y: 11, z: 22 })
     g.click(WORN, 0)
-    assert g.held.n == 0
+    assert g.me.held.n == 0
     g.close_screen()
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
     let h = Game.new(1, 2)
-    assert h.load(w.view_of()[0..n]) && h.slots[WORN] == cap && h.slots[WORN + 3] == boots
+    assert h.load(w.view_of()[0..n]) && h.me.slots[WORN] == cap && h.me.slots[WORN + 3] == boots
 }
 
 test "armour wears out" {
     let g = arena()
-    g.slots[WORN + 3] = core.item.Stack { id: core.item.ARMOR + 7, n: 1, dmg: 89 }
+    g.me.slots[WORN + 3] = core.item.Stack { id: core.item.ARMOR + 7, n: 1, dmg: 89 }
     g.take_hit(1.0, .None)
-    assert g.slots[WORN + 3].dmg == 90
-    g.immune = 0
+    assert g.me.slots[WORN + 3].dmg == 90
+    g.me.immune = 0
     g.take_hit(1.0, .None)
-    assert g.slots[WORN + 3].n == 0
-    g.slots[WORN + 1] = core.item.Stack { id: core.item.ARMOR + 9, n: 1 }
+    assert g.me.slots[WORN + 3].n == 0
+    g.me.slots[WORN + 1] = core.item.Stack { id: core.item.ARMOR + 9, n: 1 }
     g.drops.clear()
-    g.immune = 0
+    g.me.immune = 0
     g.take_hit(1000.0, .None)
-    assert g.dead && g.slots[WORN + 1].n == 0 && g.drops.len() == 1
+    assert g.me.dead && g.me.slots[WORN + 1].n == 0 && g.drops.len() == 1
 }
 
 test "infinite source" {
@@ -620,15 +620,15 @@ test "infinite source" {
 test "swimming floats and drowning hurts" {
     let g = arena()
     for z in 23..26i32 { for x in 23..26i32 { for y in 3..=10i32 { put_block(mut g, x, y, z, core.block.WATER) } } }
-    g.body.pos.y = 9.0
-    g.buttons = JUMP
+    g.me.body.pos.y = 9.0
+    g.me.buttons = JUMP
     run(mut g, 80)
-    assert g.body.pos.y > 9.5
-    g.buttons = 0
+    assert g.me.body.pos.y > 9.5
+    g.me.buttons = 0
     run(mut g, 100)
-    assert g.body.pos.y < 4.0
+    assert g.me.body.pos.y < 4.0
     run(mut g, 320)
-    assert g.health < 20.0
+    assert g.me.health < 20.0
 }
 
 priv fn grid_of(rows: [[u8; 3]; 3]) -> [u8; 9] {
@@ -651,35 +651,35 @@ test "recipes match anywhere and mirrored" {
 
 test "crafting through clicks conserves items" {
     let g = arena()
-    g.slots[0] = core.item.Stack { id: core.block.LOG, n: 3 }
+    g.me.slots[0] = core.item.Stack { id: core.block.LOG, n: 3 }
     g.open_screen(POCKET)
     g.click(0, 0)
     g.click(GRID, 1)
-    assert g.held.n == 2 && g.slots[RESULT] == core.item.Stack { id: core.block.PLANKS, n: 4 }
+    assert g.me.held.n == 2 && g.me.slots[RESULT] == core.item.Stack { id: core.block.PLANKS, n: 4 }
     g.click(0, 0)
     g.click(RESULT, 2)
-    assert g.slots[GRID].n == 0 && g.slots[1].n == 4
+    assert g.me.slots[GRID].n == 0 && g.me.slots[1].n == 4
     g.close_screen()
-    assert g.slots[0].n == 2 && g.held.n == 0
+    assert g.me.slots[0].n == 2 && g.me.held.n == 0
 }
 
 test "clicks on hidden slots do nothing" {
     let g = arena()
-    g.slots[0] = core.item.Stack { id: core.block.LOG, n: 3 }
+    g.me.slots[0] = core.item.Stack { id: core.block.LOG, n: 3 }
     g.click(0, 0)
     g.open_screen(POCKET)
     g.click(0, 0)
     g.click(GRID + 8, 0)
     g.click(SMELT, 0)
     g.click(9999, 0)
-    assert g.held.n == 3
+    assert g.me.held.n == 3
 }
 
 /// Random clicking must never create or destroy items.
 test "inventory clicks conserve items" (seed: u64) {
     let g = arena()
     let r = core.Rng { s: seed.to_u32() }
-    for i in 0..12u64 { g.slots[i * 3] = core.item.Stack { id: (r.below(3) + 5).to_u8(), n: (r.below(64) + 1).to_u8() } }
+    for i in 0..12u64 { g.me.slots[i * 3] = core.item.Stack { id: (r.below(3) + 5).to_u8(), n: (r.below(64) + 1).to_u8() } }
     let before = count_items(g)
     g.open_screen(TABLE)
     for _ in 0..400u32 {
@@ -694,8 +694,8 @@ test "inventory clicks conserve items" (seed: u64) {
 }
 
 priv fn count_items(g: Game) -> u64 {
-    let n = g.held.n.to_u64()
-    for i in 0..RESULT { n += g.slots[i].n.to_u64() }
+    let n = g.me.held.n.to_u64()
+    for i in 0..RESULT { n += g.me.slots[i].n.to_u64() }
     n
 }
 
@@ -715,15 +715,15 @@ test "furnace smelts one item per 200 ticks" {
 
 test "eating restores hunger after 32 ticks" {
     let g = arena()
-    g.hunger = 10
-    g.saturation = 0.0
-    g.slots[0] = core.item.Stack { id: core.item.COOKED_PORK, n: 1 }
-    g.pitch = 1.5
-    g.buttons = USE
+    g.me.hunger = 10
+    g.me.saturation = 0.0
+    g.me.slots[0] = core.item.Stack { id: core.item.COOKED_PORK, n: 1 }
+    g.me.pitch = 1.5
+    g.me.buttons = USE
     run(mut g, 31)
-    assert g.hunger == 10
+    assert g.me.hunger == 10
     g.tick()
-    assert g.hunger == 18 && g.slots[0].n == 0 && near(g.saturation, 12.8, 0.001)
+    assert g.me.hunger == 18 && g.me.slots[0].n == 0 && near(g.me.saturation, 12.8, 0.001)
 }
 
 test "day length and darkness" {
@@ -743,10 +743,10 @@ test "path goes round a wall" {
 test "zombie reaches the player and hurts" {
     let g = arena()
     g.time = 18000
-    g.saturation = 0.0
+    g.me.saturation = 0.0
     g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 34.5, y: 11.0, z: 24.5 }))
     run(mut g, 160)
-    assert g.health < 20.0
+    assert g.me.health < 20.0
 }
 
 test "zombies avoid light" {
@@ -762,41 +762,41 @@ test "zombies avoid light" {
 test "killing a pig drops pork, dying drops everything" {
     let g = arena()
     g.mobs.push(Mob.new(PIG, Vec3 { x: 24.5, y: 11.0, z: 22.5 }))
-    g.slots[0] = core.item.Stack { id: core.item.TOOL + 16 + core.block.SWORD, n: 1 }
-    g.pitch = -0.5
+    g.me.slots[0] = core.item.Stack { id: core.item.TOOL + 16 + core.block.SWORD, n: 1 }
+    g.me.pitch = -0.5
     for _ in 0..3u32 {
-        g.buttons = ATTACK
-        g.pressed = ATTACK
+        g.me.buttons = ATTACK
+        g.me.pressed = ATTACK
         g.tick()
-        g.buttons = 0
+        g.me.buttons = 0
         run(mut g, 14)
         if g.mobs.len() > 0 { g.mobs[0].body.pos = Vec3 { x: 24.5, y: 11.0, z: 22.5 } }
     }
-    let pork = g.slots[1].id == core.item.RAW_PORK
+    let pork = g.me.slots[1].id == core.item.RAW_PORK
     for d in g.drops { if d.s.id == core.item.RAW_PORK { pork = true } }
     assert pork
-    g.immune = 0
+    g.me.immune = 0
     g.hurt(100.0, .None)
-    assert g.dead && g.slots[0].n == 0
+    assert g.me.dead && g.me.slots[0].n == 0
     g.respawn()
-    assert !g.dead && g.health == 20.0
+    assert !g.me.dead && g.me.health == 20.0
 }
 
 test "saves round trip and reject damage" {
     let g = arena()
-    g.slots[4] = core.item.Stack { id: core.item.TOOL + 3, n: 1, dmg: 7 }
+    g.me.slots[4] = core.item.Stack { id: core.item.TOOL + 3, n: 1, dmg: 7 }
     g.furnaces.push(Furnace { x: -5, y: 11, z: 9, burn: 44 })
     g.furnaces[0].slots[1] = core.item.Stack { id: core.item.COAL, n: 3 }
-    g.hunger = 13
+    g.me.hunger = 13
     g.open_screen(POCKET)
-    g.held = core.item.Stack { id: core.item.IRON, n: 5 }
+    g.me.held = core.item.Stack { id: core.item.IRON, n: 5 }
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
     let h = Game.new(1, 2)
     assert h.load(w.view_of()[0..n])
-    assert h.slots[4] == g.slots[4] && h.furnaces[0].x == -5 && h.furnaces[0].slots[1].n == 3 && h.hunger == 13
-    assert h.slots[0] == g.held && h.held.n == 0
-    assert h.body.pos == g.body.pos && h.time == g.time
+    assert h.me.slots[4] == g.me.slots[4] && h.furnaces[0].x == -5 && h.furnaces[0].slots[1].n == 3 && h.me.hunger == 13
+    assert h.me.slots[0] == g.me.held && h.me.held.n == 0
+    assert h.me.body.pos == g.me.body.pos && h.time == g.time
     assert !h.load(w.view_of()[0..n - 1])
     w[14] = 999
     assert !h.load(w.view_of()[0..n])
@@ -811,7 +811,7 @@ test "ticking does not allocate in steady state" {
     put_block(mut g, 20, 11, 20, core.block.WATER)
     g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 34.5, y: 11.0, z: 24.5 }))
     g.mobs.push(Mob.new(PIG, Vec3 { x: 30.5, y: 11.0, z: 30.5 }))
-    g.buttons = FORWARD | JUMP
+    g.me.buttons = FORWARD | JUMP
     budgeted(mut g)
     assert g.time > 18000
 }
@@ -822,10 +822,10 @@ test "same inputs give the same game" {
     for i in 0..400u32 {
         for g in [0u32, 1] {
             let k = if i % 50 < 30 { FORWARD } else { LEFT | JUMP }
-            if g == 0 { a.buttons = k; a.tick() } else { b.buttons = k; b.tick() }
+            if g == 0 { a.me.buttons = k; a.tick() } else { b.me.buttons = k; b.tick() }
         }
     }
-    assert a.body.pos == b.body.pos && a.mobs.len() == b.mobs.len() && a.rng == b.rng
+    assert a.me.body.pos == b.me.body.pos && a.mobs.len() == b.mobs.len() && a.rng == b.rng
 }
 
 test "zombies are heard coming" {
@@ -834,28 +834,33 @@ test "zombies are heard coming" {
     g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 39.5, y: 11.0, z: 24.5 }))
     g.events.clear()
     g.tick()
-    assert g.events.len() == 1 && g.events[0] & 255 == SND_ZOMBIE
-    while g.health == 20.0 && g.time < 18400 { g.tick() }
+    assert g.events.len() == 1 && g.events[0].word & 255 == SND_ZOMBIE
+    while g.me.health == 20.0 && g.time < 18400 { g.tick() }
     let groans: u32 = 0
     let steps: u32 = 0
     for e in g.events {
-        if e & 255 == SND_ZOMBIE { groans += 1 }
-        if e & 255 == SND_STEP { steps += 1 }
+        if e.word & 255 == SND_ZOMBIE { groans += 1 }
+        if e.word & 255 == SND_STEP { steps += 1 }
     }
-    assert g.health < 20.0 && groans >= 2 && steps >= 5
+    assert g.me.health < 20.0 && groans >= 2 && steps >= 5
 }
 
 test "sounds pan left and right of the view" {
     let g = arena()
     g.events.clear()
+    let w: [u32; 3] = [0; 3]
+    let k: u64 = 0
     let east = Vec3 { x: 30.5, y: 11.0, z: 24.5 }
     for yaw in [0.0f64, std.f64.PI, std.f64.PI / 2.0] {
-        g.yaw = yaw
+        g.me.yaw = yaw
+        g.events.clear()
         g.sound(SND_STEP, 0, east)
+        let _ = g.hear(0, mut w[k..k + 1])
+        k += 1
     }
     // looking north, south, west
-    assert g.events[0] >> 24 == 255 && g.events[1] >> 24 <= 1
-    assert g.events[2] >> 24 >= 127 && g.events[2] >> 24 <= 128
+    assert w[0] >> 24 == 255 && w[1] >> 24 <= 1
+    assert w[2] >> 24 >= 127 && w[2] >> 24 <= 128
 }
 
 test "chests keep their items through closing, saving and breaking" {
@@ -863,20 +868,20 @@ test "chests keep their items through closing, saving and breaking" {
     let p = core.block.PLANKS
     assert craft(grid_of([[p, p, p], [p, 0, p], [p, p, p]])).id == core.block.CHEST
     put_block(mut g, 24, 11, 22, core.block.CHEST)
-    g.pitch = -0.6
-    g.slots[0] = core.item.Stack { id: core.item.IRON, n: 40 }
-    g.slots[1] = core.item.Stack { id: core.item.COAL, n: 9 }
-    g.buttons = USE
-    g.pressed = USE
+    g.me.pitch = -0.6
+    g.me.slots[0] = core.item.Stack { id: core.item.IRON, n: 40 }
+    g.me.slots[1] = core.item.Stack { id: core.item.COAL, n: 9 }
+    g.me.buttons = USE
+    g.me.pressed = USE
     g.tick()
-    assert g.screen == CHEST
-    g.buttons = 0
+    assert g.me.screen == CHEST
+    g.me.buttons = 0
     g.click(0, 2)
-    assert g.slots[0].n == 0 && g.slots[BOX_SLOTS].n == 40
+    assert g.me.slots[0].n == 0 && g.me.slots[BOX_SLOTS].n == 40
     g.click(1, 0)
     g.click(WORN - 1, 0)
     g.close_screen()
-    assert g.slots[BOX_SLOTS].n == 0 && g.chests.len() == 1
+    assert g.me.slots[BOX_SLOTS].n == 0 && g.chests.len() == 1
 
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
@@ -884,9 +889,9 @@ test "chests keep their items through closing, saving and breaking" {
     assert h.load(w.view_of()[0..n]) && h.chests[0].slots[0].n == 40 && h.chests[0].slots[26].n == 9
     assert !h.load(w.view_of()[0..n - 1])
 
-    assert g.open_chest_at(24, 11, 22) && g.slots[BOX_SLOTS].n == 40
+    assert g.open_box(CHEST, Cell { x: 24, y: 11, z: 22 }) && g.me.slots[BOX_SLOTS].n == 40
     g.click(BOX_SLOTS, 2)
-    assert g.slots[0].n == 40 && g.slots[BOX_SLOTS].n == 0
+    assert g.me.slots[0].n == 40 && g.me.slots[BOX_SLOTS].n == 0
     g.close_screen()
     g.pop_block(24, 11, 22, 0)
     assert g.chests.len() == 0 && g.drops.len() == 2
@@ -894,14 +899,14 @@ test "chests keep their items through closing, saving and breaking" {
 
 test "an empty chest leaves no entry" {
     let g = arena()
-    assert g.open_chest_at(24, 11, 22)
+    assert g.open_box(CHEST, Cell { x: 24, y: 11, z: 22 })
     g.close_screen()
     assert g.chests.len() == 0
 }
 
 test "version 1 saves still load" {
     let g = arena()
-    g.slots[3] = core.item.Stack { id: core.item.IRON, n: 5 }
+    g.me.slots[3] = core.item.Stack { id: core.item.IRON, n: 5 }
     g.furnaces.push(Furnace { x: -5, y: 11, z: 9, burn: 44 })
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
@@ -909,7 +914,7 @@ test "version 1 saves still load" {
     w[0] = 1
     let h = Game.new(1, 2)
     assert h.load(w.view_of()[0..n - 10])
-    assert h.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
+    assert h.me.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
 
 priv fn count_blocks(g: Game, b: u8) -> u64 {
@@ -948,12 +953,12 @@ test "saplings grow into trees" {
 
 test "saplings need soil, light and room" {
     let g = arena()
-    g.slots[0] = core.item.Stack { id: core.block.SAPLING, n: 1 }
-    g.pitch = -0.7
-    g.pressed = USE
-    g.buttons = USE
+    g.me.slots[0] = core.item.Stack { id: core.block.SAPLING, n: 1 }
+    g.me.pitch = -0.7
+    g.me.pressed = USE
+    g.me.buttons = USE
     g.tick()
-    assert g.slots[0].n == 1
+    assert g.me.slots[0].n == 1
     put_block(mut g, 20, 10, 20, core.block.DIRT)
     put_block(mut g, 20, 11, 20, core.block.SAPLING)
     put_block(mut g, 20, 13, 20, core.block.STONE)
@@ -1019,7 +1024,7 @@ test "beds are placed whole and removed whole" {
     let w = core.block.WOOL
     assert craft(grid_of([[0, 0, 0], [w, w, w], [p, p, p]])).id == core.block.BED && craft(grid_of([[0, 0, 0], [p, p, p], [p, p, p]])).n == 0
     for k in 0..4u64 {
-        g.yaw = k.to_f64() * std.f64.PI / 2.0
+        g.me.yaw = k.to_f64() * std.f64.PI / 2.0
         assert g.place_bed(20, 11, 20)
         let (dx, dz) = DIRS[[2u64, 0, 3, 1][k]]
         assert core.block.is_bed(g.grid.get(20 + dx, 11, 20 + dz))
@@ -1029,7 +1034,7 @@ test "beds are placed whole and removed whole" {
         assert g.drops.len() == 1 && g.drops[0].s.id == core.block.BED
     }
     put_block(mut g, 20, 11, 19, core.block.STONE)
-    g.yaw = 0.0
+    g.me.yaw = 0.0
     assert !g.place_bed(20, 11, 20) && g.grid.get(20, 11, 20) == core.block.AIR
 }
 
@@ -1038,22 +1043,22 @@ test "sleeping skips the night" {
     assert g.place_bed(24, 11, 22)
     let c = Cell { x: 24, y: 11, z: 22 }
     g.lie_down(c)
-    assert g.sleep == 0 && g.bed is .Some(_)
+    assert g.me.sleep == 0 && g.me.bed is .Some(_)
     g.time = 18000
     g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 29.5, y: 11.0, z: 24.5 }))
     g.lie_down(c)
-    assert g.sleep == 0
+    assert g.me.sleep == 0
     g.mobs.clear()
     g.lie_down(c)
     run(mut g, 50)
-    assert g.sleep > 0
-    g.pressed = JUMP
+    assert g.me.sleep > 0
+    g.me.pressed = JUMP
     g.tick()
-    assert g.sleep == 0
+    assert g.me.sleep == 0
     g.mobs.clear()
     g.lie_down(c)
     let n: u32 = 0
-    while g.sleep > 0 && n < 200 {
+    while g.me.sleep > 0 && n < 200 {
         g.mobs.clear()
         g.tick()
         n += 1
@@ -1063,7 +1068,7 @@ test "sleeping skips the night" {
 
 test "respawning at a bed, or at the spawn when it is gone" {
     let g = arena()
-    let home = g.spawn
+    let home = g.me.spawn
     assert g.place_bed(40, 11, 40)
     // a roof, so landing from the sky would be wrong
     for z in 35..46i32 { for x in 35..46i32 { put_block(mut g, x, 14, z, core.block.STONE) } }
@@ -1071,17 +1076,17 @@ test "respawning at a bed, or at the spawn when it is gone" {
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
     let h = Game.new(1, 2)
-    assert h.load(w.view_of()[0..n]) && h.bed == g.bed
+    assert h.load(w.view_of()[0..n]) && h.me.bed == g.me.bed
     g.hurt(100.0, .None)
     g.respawn()
     run(mut g, 5)
-    assert g.body.pos.y == 11.0 && (g.body.pos.x - 40.5).abs() < 3.0 && (g.body.pos.z - 40.5).abs() < 3.0
+    assert g.me.body.pos.y == 11.0 && (g.me.body.pos.x - 40.5).abs() < 3.0 && (g.me.body.pos.z - 40.5).abs() < 3.0
     g.pop_block(40, 11, 40, 0)
-    g.immune = 0
+    g.me.immune = 0
     g.hurt(100.0, .None)
     g.respawn()
     g.tick()
-    assert g.bed is .None && g.body.pos.x == home.x && g.body.pos.z == home.z
+    assert g.me.bed is .None && g.me.body.pos.x == home.x && g.me.body.pos.z == home.z
 }
 
 test "mobs and drops survive a save" {
@@ -1131,6 +1136,6 @@ test "scrambled saves do not trap" (seed: u64) {
         for _ in 0..3u32 { v[2 + r.below((n - 2).to_u32()).to_u64()] = r.next() }
         let h = arena()
         if h.load(v) { run(mut h, 3) }
-        assert h.mobs.len() <= MAX_MOBS + 2 && h.health <= 20.0
+        assert h.mobs.len() <= MAX_MOBS + 2 && h.me.health <= 20.0
     }
 }

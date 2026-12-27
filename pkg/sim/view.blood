@@ -14,8 +14,8 @@ priv fn between(a: Vec3, b: Vec3, t: f64) -> Vec3 { Vec3 { x: mixd(a.x, b.x, t),
 
 /// Eye position, darkness, time of day, light and state for one frame, `t` of the way into the tick.
 pub fn Game.view(g: Game, t: f64, mut out: [f64]) requires out.len() >= 12 {
-    let p = between(g.prev, g.body.pos, t)
-    let e = Vec3 { x: p.x, y: p.y + EYE - (if g.buttons & SNEAK != 0 && g.screen == CLOSED { 0.12 } else { 0.0 }), z: p.z }
+    let p = between(g.me.prev, g.me.body.pos, t)
+    let e = Vec3 { x: p.x, y: p.y + EYE - (if g.me.buttons & SNEAK != 0 && g.me.screen == CLOSED { 0.12 } else { 0.0 }), z: p.z }
     let (x, y, z) = (cell_of(e.x), cell_of(e.y), cell_of(e.z))
     out[0] = e.x
     out[1] = e.y
@@ -24,11 +24,11 @@ pub fn Game.view(g: Game, t: f64, mut out: [f64]) requires out.len() >= 12 {
     out[4] = ((g.time % DAY).to_f64() + t) / DAY.to_f64()
     out[5] = if core.block.is_water(g.grid.get(x, y, z)) { 1.0 } else { 0.0 }
     out[6] = (g.grid.light_at(x, y, z) >> 4).to_f64()
-    out[7] = if g.sprinting { 1.0 } else { 0.0 }
-    out[8] = g.immune.to_f64()
+    out[7] = if g.me.sprinting { 1.0 } else { 0.0 }
+    out[8] = g.me.immune.to_f64()
     out[9] = (g.grid.light_at(x, y, z) & 15).to_f64()
-    out[10] = g.pitch
-    out[11] = g.yaw
+    out[10] = g.me.pitch
+    out[11] = g.me.yaw
 }
 
 pub const HUD_WORDS: u64 = 104
@@ -40,40 +40,41 @@ priv fn milli(a: f64) -> u32 { (std.f64.clamp(a, 0.0, 1.0) * 1000.0).to_u32() }
 /// eating, charge, then 76 slots from word 16, then mob, drop and queued update counts, the time, ticks asleep and
 /// armour points; armour slots from word 100.
 pub fn Game.hud(g: Game, mut out: [u32]) requires out.len() >= HUD_WORDS {
-    out[0] = g.health.ceil().to_u32()
-    out[1] = g.hunger
-    out[2] = g.air
-    out[3] = g.selected.to_u32()
-    out[4] = g.screen
-    out[5] = if g.dead { 1 } else { 0 }
-    out[6] = pack(g.held)
+    out[0] = g.me.health.ceil().to_u32()
+    out[1] = g.me.hunger
+    out[2] = g.me.air
+    out[3] = g.me.selected.to_u32()
+    out[4] = g.me.screen
+    out[5] = if g.me.dead { 1 } else { 0 }
+    out[6] = pack(g.me.held)
     out[7] = 0
     out[8] = 0
-    if g.screen == FURNACE && g.open_furnace < g.furnaces.len() {
-        let f = g.furnaces[g.open_furnace]
+    let k: Option<u64> = if g.me.screen == FURNACE { g.furnace_at(g.me.open.x, g.me.open.y, g.me.open.z) } else { .None }
+    if k is .Some(k) {
+        let f = g.furnaces[k]
         if f.burn_max > 0 { out[7] = milli(f.burn.to_f64() / f.burn_max.to_f64()) }
         out[8] = milli(f.cook.to_f64() / COOK_TICKS.to_f64())
     }
-    out[9] = milli(g.dig_progress)
+    out[9] = milli(g.me.dig_progress)
     out[10] = 0
-    if g.screen == CLOSED && !g.dead {
-        if raycast(g.grid, g.eye(), facing(g.yaw, g.pitch), REACH) is .Some(h) {
+    if g.me.screen == CLOSED && !g.me.dead {
+        if raycast(g.grid, g.eye(), facing(g.me.yaw, g.me.pitch), REACH) is .Some(h) {
             out[10] = 1
             out[11] = h.x.to_u32()
             out[12] = h.y.to_u32()
             out[13] = h.z.to_u32()
         }
     }
-    out[14] = g.eating
-    out[15] = g.charge
-    for i in 0..WORN { out[16 + i] = pack(g.slots[i]) }
-    for i in 0..4u64 { out[100 + i] = pack(g.slots[WORN + i]) }
+    out[14] = g.me.eating
+    out[15] = g.me.charge
+    for i in 0..WORN { out[16 + i] = pack(g.me.slots[i]) }
+    for i in 0..4u64 { out[100 + i] = pack(g.me.slots[WORN + i]) }
     out[97] = g.armor().0.to_u32()
     out[92] = g.mobs.len().to_u32()
     out[93] = g.drops.len().to_u32()
     out[94] = g.updates.list.len().to_u32()
     out[95] = g.time.to_u32()
-    out[96] = g.sleep
+    out[96] = g.me.sleep
 }
 
 @derive(Copy)
@@ -148,9 +149,9 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
         let h: f64 = if cube { 0.125 } else { 0.2 }
         put(mut out, mut n, e, Part { px: 0.0, py: y, pz: 0.0, oy: 0.0, oz: 0.0, hx: h, hy: h, hz: if cube { h } else { 0.015 }, pitch: 0.0, tile, front: tile })
     }
-    if g.dig is .Some(h) && g.dig_progress > 0.0 {
+    if g.me.dig is .Some(h) && g.me.dig_progress > 0.0 {
         let pos = Vec3 { x: h.x.to_f64() + 0.5, y: h.y.to_f64(), z: h.z.to_f64() + 0.5 }
-        let tile = CRACK + (std.f64.min(g.dig_progress, 0.99) * 4.0).floor().to_f32()
+        let tile = CRACK + (std.f64.min(g.me.dig_progress, 0.99) * 4.0).floor().to_f32()
         let (x, y, z) = (h.x, h.y, h.z)
         match h.face {
             0 => x -= 1,

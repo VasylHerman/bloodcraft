@@ -1,0 +1,157 @@
+namespace sim
+
+/// The arena with a second player 6 blocks west of the first.
+fn pair() -> Game {
+    let g = arena()
+    let .Some(i) = g.join() else { assert false; return g }
+    assert i == 1
+    g.me.body.pos = Vec3 { x: 18.5, y: 11.0, z: 24.5 }
+    g.me.landing = false
+    g
+}
+
+/// One tick for everybody.
+fn round(mut g: Game) {
+    g.begin()
+    for i in 0..g.players.len() {
+        if !g.is_here(i) { continue }
+        g.focus(i)
+        g.step()
+    }
+    g.finish()
+}
+
+test "players move on their own input" {
+    let g = pair()
+    g.me.buttons = FORWARD
+    for _ in 0..20u32 { round(mut g) }
+    assert g.body_of(0).pos.z == 24.5 && g.body_of(1).pos.z < 21.0
+}
+
+test "zombies hunt the nearest living player" {
+    let g = pair()
+    g.focus(0)
+    g.me.body.pos.x = 30.5
+    g.time = 18000
+    g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 12.5, y: 11.0, z: 24.5 }))
+    for _ in 0..150u32 {
+        g.mobs.truncate(1)
+        round(mut g)
+    }
+    g.focus(0)
+    assert g.me.health == 20.0
+    g.focus(1)
+    assert g.me.health < 20.0
+    g.me.dead = true
+    for _ in 0..200u32 {
+        g.mobs.truncate(1)
+        round(mut g)
+    }
+    g.focus(0)
+    assert g.me.health < 20.0
+}
+
+test "night passes when everybody alive sleeps" {
+    let g = pair()
+    g.time = 14000
+    g.me.sleep = 1
+    for _ in 0..200u32 { round(mut g) }
+    assert g.time == 14200 && g.players[1].sleep > SLEEP_TICKS
+    g.focus(0)
+    g.me.sleep = 1
+    for _ in 0..100u32 { round(mut g) }
+    assert g.time == DAY && g.me.sleep == 0
+    g.focus(1)
+    assert g.me.sleep == 0
+    // the dead do not hold the others up
+    g.time = 14000
+    g.me.dead = true
+    g.focus(0)
+    g.me.sleep = 1
+    for _ in 0..100u32 { round(mut g) }
+    assert g.time == DAY
+}
+
+test "a shared chest never doubles items" (seed: u64) {
+    let g = pair()
+    put_block(mut g, 21, 11, 24, core.block.CHEST)
+    let c = Cell { x: 21, y: 11, z: 24 }
+    let r = core.Rng { s: seed.to_u32() | 1 }
+    for i in 0..2u64 {
+        g.focus(i)
+        g.me.slots[0] = core.item.Stack { id: core.item.COAL, n: 40 }
+        g.me.slots[1] = core.item.Stack { id: core.item.IRON, n: 21 }
+    }
+    for k in 0..400u32 {
+        g.focus(r.below(2).to_u64())
+        if g.me.screen == CLOSED { assert g.open_box(CHEST, c) } else if r.below(20) == 0 { g.close_screen() }
+        let slot = if r.below(2) == 0 { r.below(3).to_u64() } else { BOX_SLOTS + r.below(4).to_u64() }
+        g.click(slot, r.below(3))
+        if k == 300 { g.pop_block(21, 11, 24, 0) }
+        if k == 300 { break }
+    }
+    for i in 0..2u64 {
+        g.focus(i)
+        g.refresh_screen()
+        assert g.me.screen == CLOSED
+    }
+    let coal: u32 = 0
+    let iron: u32 = 0
+    for i in 0..2u64 {
+        g.focus(i)
+        for s in g.me.slots { if s.id == core.item.COAL { coal += s.n.to_u32() } else if s.id == core.item.IRON { iron += s.n.to_u32() } }
+    }
+    for d in g.drops { if d.s.id == core.item.COAL { coal += d.s.n.to_u32() } else if d.s.id == core.item.IRON { iron += d.s.n.to_u32() } }
+    assert coal == 80 && iron == 42
+}
+
+test "both see the same furnace" {
+    let g = pair()
+    put_block(mut g, 21, 11, 24, core.block.FURNACE)
+    let c = Cell { x: 21, y: 11, z: 24 }
+    assert g.open_box(FURNACE, c)
+    g.focus(0)
+    g.me.slots[0] = core.item.Stack { id: core.item.COAL, n: 5 }
+    assert g.open_box(FURNACE, c)
+    g.click(0, 2)
+    round(mut g)
+    g.focus(1)
+    assert g.me.slots[SMELT + 1].n == 5 && g.furnaces.len() == 1
+}
+
+test "nobody is walled in and pickups go to one" {
+    let g = pair()
+    g.focus(0)
+    assert g.on_player(Vec3 { x: 18.5, y: 11.0, z: 24.5 }, 0.5, 1.0)
+    assert !g.on_player(Vec3 { x: 21.5, y: 11.0, z: 24.5 }, 0.5, 1.0)
+    g.drop_at(Vec3 { x: 18.5, y: 11.5, z: 24.5 }, Vec3 {}, core.item.Stack { id: core.item.COAL, n: 3 }, 0)
+    round(mut g)
+    g.focus(1)
+    assert g.me.slots[0].n == 3 && g.drops.len() == 0
+    g.focus(0)
+    assert g.me.slots[0].n == 0
+}
+
+test "each player hears from where they stand" {
+    let g = pair()
+    g.events.clear()
+    g.sound(SND_PIG, 0, Vec3 { x: 21.5, y: 11.0, z: 24.5 })
+    g.tell(NOTE_DAY)
+    let w: [u32; 4] = [0; 4]
+    // facing north: west player hears it on the right, and only they get the message
+    assert g.hear(1, mut w) == 2 && w[0] >> 24 > 200 && w[1] & 255 == NOTICE
+    assert g.hear(0, mut w) == 1 && w[0] >> 24 < 50
+}
+
+test "leaving frees the place and drops nothing held" {
+    let g = pair()
+    g.me.slots[0] = core.item.Stack { id: core.item.COAL, n: 3 }
+    g.open_screen(POCKET)
+    g.click(0, 0)
+    g.leave(1)
+    assert !g.is_here(1) && g.players.len() == 2 && g.me.slots[0].n == 3 && g.drops.len() == 0
+    let n: u64 = 2
+    assert g.join() is .Some(1)
+    while g.join() is .Some(_) { n += 1 }
+    assert n == MAX_PLAYERS && g.me.slots[0].n == 0
+}

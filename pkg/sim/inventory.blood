@@ -138,10 +138,10 @@ pub fn Game.give(mut g: Game, mut s: core.item.Stack, first: u64, last: u64) {
     for pass in 0..2u32 {
         for i in first..=last {
             if s.n == 0 { return }
-            if (g.slots[i].n == 0) == (pass == 1) {
-                let to = g.slots[i]
+            if (g.me.slots[i].n == 0) == (pass == 1) {
+                let to = g.me.slots[i]
                 pour(mut s, mut to, 255)
-                g.slots[i] = to
+                g.me.slots[i] = to
             }
         }
     }
@@ -149,16 +149,16 @@ pub fn Game.give(mut g: Game, mut s: core.item.Stack, first: u64, last: u64) {
 
 priv fn Game.refresh_result(mut g: Game) {
     let grid: [u8; 9] = [0; 9]
-    for i in 0..9u64 { if g.slots[GRID + i].n > 0 { grid[i] = g.slots[GRID + i].id } }
-    g.slots[RESULT] = craft(grid)
+    for i in 0..9u64 { if g.me.slots[GRID + i].n > 0 { grid[i] = g.me.slots[GRID + i].id } }
+    g.me.slots[RESULT] = craft(grid)
 }
 
 priv fn Game.take_result(mut g: Game) {
     for i in GRID..RESULT {
-        let s = g.slots[i]
+        let s = g.me.slots[i]
         if s.n > 0 {
             s.n -= 1
-            g.slots[i] = if s.n == 0 { core.item.Stack {} } else { s }
+            g.me.slots[i] = if s.n == 0 { core.item.Stack {} } else { s }
         }
     }
     g.refresh_result()
@@ -166,19 +166,36 @@ priv fn Game.take_result(mut g: Game) {
 
 /// Whether a slot is on the open screen.
 priv fn Game.shows(g: Game, slot: u64) -> bool {
-    if slot < GRID { return g.screen != CLOSED }
-    if slot < RESULT { return g.screen == TABLE || (g.screen == POCKET && (slot - GRID) % 3 < 2 && slot < GRID + 6) }
-    if slot == RESULT { return g.screen == TABLE || g.screen == POCKET }
-    if slot < BOX_SLOTS { return g.screen == FURNACE }
-    if slot < WORN { return g.screen == CHEST }
-    g.screen == POCKET
+    if slot < GRID { return g.me.screen != CLOSED }
+    if slot < RESULT { return g.me.screen == TABLE || (g.me.screen == POCKET && (slot - GRID) % 3 < 2 && slot < GRID + 6) }
+    if slot == RESULT { return g.me.screen == TABLE || g.me.screen == POCKET }
+    if slot < BOX_SLOTS { return g.me.screen == FURNACE }
+    if slot < WORN { return g.me.screen == CHEST }
+    g.me.screen == POCKET
 }
 
-priv fn Game.load_furnace(mut g: Game) { if g.open_furnace < g.furnaces.len() { for i in 0..3u64 { g.slots[SMELT + i] = g.furnaces[g.open_furnace].slots[i] } } }
-priv fn Game.store_furnace(mut g: Game) { if g.open_furnace < g.furnaces.len() { for i in 0..3u64 { g.furnaces[g.open_furnace].slots[i] = g.slots[SMELT + i] } } }
+/// Copy the open chest or furnace into the screen's slots. False if it is gone.
+priv fn Game.load_box(mut g: Game) -> bool {
+    let Cell { x, y, z } = g.me.open
+    if g.me.screen == FURNACE {
+        let .Some(k) = g.furnace_at(x, y, z) else { return false }
+        for i in 0..3u64 { g.me.slots[SMELT + i] = g.furnaces[k].slots[i] }
+    }
+    if g.me.screen == CHEST {
+        let .Some(k) = g.chest_at(x, y, z) else { return false }
+        for i in 0..27u64 { g.me.slots[BOX_SLOTS + i] = g.chests[k].slots[i] }
+    }
+    true
+}
 
-priv fn Game.load_chest(mut g: Game) { if g.open_chest < g.chests.len() { for i in 0..27u64 { g.slots[BOX_SLOTS + i] = g.chests[g.open_chest].slots[i] } } }
-priv fn Game.store_chest(mut g: Game) { if g.open_chest < g.chests.len() { for i in 0..27u64 { g.chests[g.open_chest].slots[i] = g.slots[BOX_SLOTS + i] } } }
+priv fn Game.store_box(mut g: Game) {
+    let Cell { x, y, z } = g.me.open
+    if g.me.screen == FURNACE { if g.furnace_at(x, y, z) is .Some(k) { for i in 0..3u64 { g.furnaces[k].slots[i] = g.me.slots[SMELT + i] } } }
+    if g.me.screen == CHEST { if g.chest_at(x, y, z) is .Some(k) { for i in 0..27u64 { g.chests[k].slots[i] = g.me.slots[BOX_SLOTS + i] } } }
+}
+
+/// Show what others, or the fire, did to the open box; close it if it is gone.
+pub fn Game.refresh_screen(mut g: Game) { if !g.load_box() { g.close_screen() } }
 
 pub fn Game.chest_at(g: Game, x: i32, y: i32, z: i32) -> Option<u64> {
     for i in 0..g.chests.len() { if g.chests[i].x == x && g.chests[i].y == y && g.chests[i].z == z { return .Some(i) } }
@@ -191,17 +208,18 @@ pub fn Game.drop_chest(mut g: Game, i: u64) {
     g.chests.truncate(last)
 }
 
-/// Open the chest at a cell. Empty chests have no entry until opened. False when too many are in use.
-pub fn Game.open_chest_at(mut g: Game, x: i32, y: i32, z: i32) -> bool {
+/// Open the chest or furnace at a cell. Empty ones have no entry until opened. False when too many
+/// chests are in use.
+pub fn Game.open_box(mut g: Game, screen: u32, c: Cell) -> bool {
     g.close_screen()
-    if g.chest_at(x, y, z) is .Some(i) { g.open_chest = i } else {
+    if screen == CHEST && g.chest_at(c.x, c.y, c.z) is .None {
         if g.chests.len() >= MAX_CHESTS { return false }
-        g.open_chest = g.chests.len()
-        g.chests.push(Chest { x, y, z })
+        g.chests.push(Chest { x: c.x, y: c.y, z: c.z })
     }
-    g.screen = CHEST
-    g.load_chest()
-    true
+    if screen == FURNACE && g.furnace_at(c.x, c.y, c.z) is .None { g.furnaces.push(Furnace { x: c.x, y: c.y, z: c.z }) }
+    g.me.screen = screen
+    g.me.open = c
+    g.load_box()
 }
 
 pub fn fits(id: u8, slot: u64) -> bool { core.item.is_armor(id) && core.item.piece(id) == slot - WORN }
@@ -209,53 +227,55 @@ pub fn fits(id: u8, slot: u64) -> bool { core.item.is_armor(id) && core.item.pie
 /// Left click (0), right click (1) or shift click (2) on a slot.
 pub fn Game.click(mut g: Game, slot: u64, how: u32) {
     if slot >= SLOTS || !g.shows(slot) { return }
-    if slot >= WORN && how != 2 && g.held.n > 0 && !fits(g.held.id, slot) { return }
-    if g.screen == FURNACE { g.load_furnace() }
-    let s = g.slots[slot]
+    if slot >= WORN && how != 2 && g.me.held.n > 0 && !fits(g.me.held.id, slot) { return }
+    if !g.load_box() {
+        g.close_screen()
+        return
+    }
+    let s = g.me.slots[slot]
     if slot == RESULT {
         g.click_result(how)
     } else if how == 2 {
         g.quick_move(slot)
     } else if slot == SMELT + 2 {
-        if g.held.n == 0 || g.held.id == s.id {
-            pour(mut s, mut g.held, 255)
-            g.slots[slot] = s
+        if g.me.held.n == 0 || g.me.held.id == s.id {
+            pour(mut s, mut g.me.held, 255)
+            g.me.slots[slot] = s
         }
-    } else if g.held.n == 0 {
+    } else if g.me.held.n == 0 {
         if how == 0 {
-            g.held = s
-            g.slots[slot] = core.item.Stack {}
+            g.me.held = s
+            g.me.slots[slot] = core.item.Stack {}
         } else {
-            pour(mut s, mut g.held, s.n - s.n / 2)
-            g.slots[slot] = s
+            pour(mut s, mut g.me.held, s.n - s.n / 2)
+            g.me.slots[slot] = s
         }
-    } else if s.n > 0 && (s.id != g.held.id || core.item.wears(s.id)) {
-        g.slots[slot] = g.held
-        g.held = s
+    } else if s.n > 0 && (s.id != g.me.held.id || core.item.wears(s.id)) {
+        g.me.slots[slot] = g.me.held
+        g.me.held = s
     } else {
-        pour(mut g.held, mut s, if how == 0 { 255 } else { 1 })
-        g.slots[slot] = s
+        pour(mut g.me.held, mut s, if how == 0 { 255 } else { 1 })
+        g.me.slots[slot] = s
     }
     if slot >= GRID && slot < RESULT { g.refresh_result() }
-    if g.screen == FURNACE { g.store_furnace() }
-    if g.screen == CHEST { g.store_chest() }
+    g.store_box()
 }
 
 priv fn Game.click_result(mut g: Game, how: u32) {
-    let made = g.slots[RESULT]
+    let made = g.me.slots[RESULT]
     if made.n == 0 { return }
     if how != 2 {
-        if g.held.n > 0 && (g.held.id != made.id || g.held.n + made.n > core.item.max_stack(made.id)) { return }
-        pour(mut made, mut g.held, 255)
+        if g.me.held.n > 0 && (g.me.held.id != made.id || g.me.held.n + made.n > core.item.max_stack(made.id)) { return }
+        pour(mut made, mut g.me.held, 255)
         g.take_result()
         return
     }
     let id = made.id
-    while g.slots[RESULT].n > 0 && g.slots[RESULT].id == id {
-        let s = g.slots[RESULT]
+    while g.me.slots[RESULT].n > 0 && g.me.slots[RESULT].id == id {
+        let s = g.me.slots[RESULT]
         let room: u32 = 0
         for i in 0..GRID {
-            let t = g.slots[i]
+            let t = g.me.slots[i]
             if t.n == 0 { room += core.item.max_stack(id).to_u32() } else if t.id == id && !core.item.wears(id) { room += (64 - t.n).to_u32() }
         }
         if room < s.n.to_u32() { return }
@@ -265,51 +285,59 @@ priv fn Game.click_result(mut g: Game, how: u32) {
 }
 
 priv fn Game.quick_move(mut g: Game, slot: u64) {
-    let s = g.slots[slot]
+    let s = g.me.slots[slot]
     if s.n == 0 { return }
-    g.slots[slot] = core.item.Stack {}
+    g.me.slots[slot] = core.item.Stack {}
     if slot >= GRID {
         g.give(mut s, 0, 35)
     } else {
-        if g.screen == FURNACE {
+        if g.me.screen == FURNACE {
             if core.item.smelt(s.id) != 0 { g.give(mut s, SMELT, SMELT) } else if core.item.fuel(s.id) > 0 { g.give(mut s, SMELT + 1, SMELT + 1) }
         }
-        if g.screen == POCKET && core.item.is_armor(s.id) {
+        if g.me.screen == POCKET && core.item.is_armor(s.id) {
             let to = WORN + core.item.piece(s.id)
             g.give(mut s, to, to)
         }
-        if g.screen == CHEST {
+        if g.me.screen == CHEST {
             g.give(mut s, BOX_SLOTS, WORN - 1)
         } else if slot < 9 { g.give(mut s, 9, 35) } else { g.give(mut s, 0, 8) }
     }
-    if s.n > 0 { g.slots[slot] = s }
+    if s.n > 0 { g.me.slots[slot] = s }
 }
 
 pub fn Game.open_screen(mut g: Game, screen: u32) {
     g.close_screen()
-    g.screen = screen
-    if screen == FURNACE { g.load_furnace() }
+    g.me.screen = screen
+}
+
+/// Whether another player has this chest open.
+priv fn Game.is_shared(g: Game, c: Cell) -> bool {
+    for i in 0..g.players.len() { if i != g.at && g.players[i].here && g.players[i].screen == CHEST && g.players[i].open == c { return true } }
+    false
 }
 
 /// Close the screen; whatever was held or in the grid goes back or is thrown.
 pub fn Game.close_screen(mut g: Game) {
-    if g.screen == CHEST && g.open_chest < g.chests.len() {
-        let used = false
-        for s in g.chests[g.open_chest].slots { if s.n > 0 { used = true } }
-        if !used { g.drop_chest(g.open_chest) }
+    if g.me.screen == CHEST {
+        g.me.screen = CLOSED
+        if g.chest_at(g.me.open.x, g.me.open.y, g.me.open.z) is .Some(k) && !g.is_shared(g.me.open) {
+            let used = false
+            for s in g.chests[k].slots { if s.n > 0 { used = true } }
+            if !used { g.drop_chest(k) }
+        }
     }
     for i in GRID..RESULT {
-        let s = g.slots[i]
-        g.slots[i] = core.item.Stack {}
+        let s = g.me.slots[i]
+        g.me.slots[i] = core.item.Stack {}
         g.give(mut s, 0, 35)
         if s.n > 0 { g.throw(s) }
     }
-    let h = g.held
-    g.held = core.item.Stack {}
+    let h = g.me.held
+    g.me.held = core.item.Stack {}
     g.give(mut h, 0, 35)
     if h.n > 0 { g.throw(h) }
-    for i in RESULT..WORN { g.slots[i] = core.item.Stack {} }
-    g.screen = CLOSED
+    for i in RESULT..WORN { g.me.slots[i] = core.item.Stack {} }
+    g.me.screen = CLOSED
 }
 
 pub fn Game.furnace_at(g: Game, x: i32, y: i32, z: i32) -> Option<u64> {
@@ -348,6 +376,5 @@ pub fn Game.tick_furnaces(mut g: Game) {
         }
         g.furnaces[i] = f
         if lit != (f.burn > 0) { let _ = g.grid.set(f.x, f.y, f.z, if f.burn > 0 { core.block.FURNACE_LIT } else { core.block.FURNACE }) }
-        if g.screen == FURNACE && g.open_furnace == i { g.load_furnace() }
     }
 }

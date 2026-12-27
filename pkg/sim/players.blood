@@ -1,0 +1,115 @@
+/// Everything that belongs to one player, and the list of them.
+namespace sim
+
+pub const MAX_PLAYERS: u64 = 4
+
+@derive(Copy)
+pub struct Player {
+    /// In the world, not just a free place in the list.
+    pub here: bool = false
+    pub body: Body
+    pub prev: Vec3
+    pub yaw: f64 = 0.0
+    pub pitch: f64 = 0.0
+    pub buttons: u32 = 0
+    /// Buttons pressed since the last tick, so quick clicks are not lost.
+    pub pressed: u32 = 0
+    pub spawn: Vec3
+    /// Last bed used.
+    pub bed: Option<Cell> = .None
+    /// Ticks asleep, 0 when awake.
+    pub sleep: u32 = 0
+    /// Waiting for terrain before standing the player on it.
+    pub landing: bool = true
+
+    pub health: f64 = 20.0
+    pub hunger: u32 = 20
+    pub saturation: f64 = 5.0
+    pub exhaustion: f64 = 0.0
+    pub air: u32 = 300
+    pub fall: f64 = 0.0
+    pub immune: u32 = 0
+    pub dead: bool = false
+    pub sprinting: bool = false
+    regen: u32 = 0
+    jump_wait: u32 = 0
+    stride: f64 = 0.0
+
+    pub dig: Option<Hit> = .None
+    pub dig_progress: f64 = 0.0
+    dig_wait: u32 = 0
+    use_wait: u32 = 0
+    pub eating: u32 = 0
+    pub charge: u32 = 100
+
+    pub selected: u64 = 0
+    pub slots: [core.item.Stack; 80] = [core.item.Stack {}; 80]
+    pub held: core.item.Stack = core.item.Stack {}
+    pub screen: u32 = 0
+    /// The chest or furnace on the screen.
+    pub open: Cell
+}
+
+pub fn Player.new(spawn: Vec3) -> Player { Player { body: Body { pos: spawn, half: HALF, height: TALL }, prev: spawn, spawn, open: Cell { x: 0, y: -1, z: 0 } } }
+
+/// Make player `i` the one `g.me` holds.
+pub fn Game.focus(mut g: Game, i: u64) {
+    if i == g.at { return }
+    g.players[g.at] = g.me
+    g.me = g.players[i]
+    g.at = i
+}
+
+@inline
+pub fn Game.is_here(g: Game, i: u64) -> bool { if i == g.at { g.me.here } else { g.players[i].here } }
+@inline
+pub fn Game.is_dead(g: Game, i: u64) -> bool { if i == g.at { g.me.dead } else { g.players[i].dead } }
+@inline
+pub fn Game.body_of(g: Game, i: u64) -> Body { if i == g.at { g.me.body } else { g.players[i].body } }
+
+/// Closest living player to a point and the horizontal distance; `None` when there is none.
+pub fn Game.hunted(g: Game, p: Vec3) -> Option<(u64, f64)> {
+    let best: Option<(u64, f64)> = .None
+    for i in 0..g.players.len() {
+        if !g.is_here(i) || g.is_dead(i) { continue }
+        let d = flat(g.body_of(i).pos, p)
+        if best is .Some(b) && b.1 <= d { continue }
+        best = .Some((i, d))
+    }
+    best
+}
+
+priv fn flat(a: Vec3, b: Vec3) -> f64 { ((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)).sqrt() }
+
+/// Horizontal distance to the closest player, dead or alive.
+pub fn Game.remote(g: Game, p: Vec3) -> f64 {
+    let best: f64 = 1000000000.0
+    for i in 0..g.players.len() { if g.is_here(i) { best = std.f64.min(best, flat(p, g.body_of(i).pos)) } }
+    best
+}
+
+/// Whether a box touches any player.
+pub fn Game.on_player(g: Game, at: Vec3, half: f64, height: f64) -> bool {
+    for i in 0..g.players.len() { if g.is_here(i) && overlap(at, half, height, g.body_of(i).pos, HALF, TALL) { return true } }
+    false
+}
+
+/// Take a free place at the world spawn. `None` when the world is full.
+pub fn Game.join(mut g: Game) -> Option<u64> {
+    for i in 0..MAX_PLAYERS {
+        if i == g.players.len() { g.players.push(Player.new(g.home)) } else if g.is_here(i) { continue }
+        g.focus(i)
+        g.me = Player.new(g.home)
+        g.me.here = true
+        return .Some(i)
+    }
+    .None
+}
+
+pub fn Game.leave(mut g: Game, i: u64) {
+    if i >= g.players.len() || !g.is_here(i) { return }
+    g.focus(i)
+    g.close_screen()
+    g.me.here = false
+    g.me.sleep = 0
+}

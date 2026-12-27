@@ -9,7 +9,7 @@ const FURNACE_WORDS: u64 = 9
 const MAX_FURNACES: u64 = 1024
 const CHEST_WORDS: u64 = 30
 const MOB_WORDS: u64 = 10
-const MAX_MOBS: u64 = 64
+const MAX_MOBS: u64 = 128
 const DROP_WORDS: u64 = 9
 const MAX_DROPS: u64 = 256
 pub const SAVE_WORDS: u64 = 49152
@@ -41,19 +41,19 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
     out[1] = g.seed
     out[2] = g.time.to_u32()
     out[3] = (g.time >> 32).to_u32()
-    put_f64(mut out, 4, g.body.pos.x)
-    put_f64(mut out, 6, g.body.pos.y)
-    put_f64(mut out, 8, g.body.pos.z)
-    put_f64(mut out, 10, g.health)
-    put_f64(mut out, 12, g.saturation)
-    out[14] = g.hunger
-    out[15] = g.selected.to_u32()
-    out[16] = (if g.dead { 1 } else { 0 }) | (if g.landing { 2 } else { 0 })
+    put_f64(mut out, 4, g.me.body.pos.x)
+    put_f64(mut out, 6, g.me.body.pos.y)
+    put_f64(mut out, 8, g.me.body.pos.z)
+    put_f64(mut out, 10, g.me.health)
+    put_f64(mut out, 12, g.me.saturation)
+    out[14] = g.me.hunger
+    out[15] = g.me.selected.to_u32()
+    out[16] = (if g.me.dead { 1 } else { 0 }) | (if g.me.landing { 2 } else { 0 })
     let n = std.num.min(g.furnaces.len(), MAX_FURNACES)
     out[17] = n.to_u32()
-    out[18] = cell_of(g.spawn.x).to_u32()
-    for i in 0..STACKS { out[19 + i] = pack(g.slots[i]) }
-    out[19 + STACKS] = pack(g.held)
+    out[18] = cell_of(g.me.spawn.x).to_u32()
+    for i in 0..STACKS { out[19 + i] = pack(g.me.slots[i]) }
+    out[19 + STACKS] = pack(g.me.held)
     for i in 0..n {
         let f = g.furnaces[i]
         let at = FIXED + 1 + i * FURNACE_WORDS
@@ -65,7 +65,7 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
         out[at + 7] = f.burn_max
         out[at + 8] = f.cook
     }
-    out[FIXED] = cell_of(g.spawn.z).to_u32()
+    out[FIXED] = cell_of(g.me.spawn.z).to_u32()
     let at = FIXED + 1 + n * FURNACE_WORDS
     out[at] = g.chests.len().to_u32()
     at += 1
@@ -76,13 +76,13 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
         for k in 0..27u64 { out[at + 3 + k] = pack(c.slots[k]) }
         at += CHEST_WORDS
     }
-    let c = if g.bed is .Some(b) { b } else { Cell { x: 0, y: -1, z: 0 } }
+    let c = if g.me.bed is .Some(b) { b } else { Cell { x: 0, y: -1, z: 0 } }
     out[at] = c.x.to_u32()
     out[at + 1] = c.y.to_u32()
     out[at + 2] = c.z.to_u32()
     at += 3
     for i in WORN..SLOTS {
-        out[at] = pack(g.slots[i])
+        out[at] = pack(g.me.slots[i])
         at += 1
     }
     let counts = at
@@ -143,25 +143,25 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     if !sane(pos) { return false }
     if !(health >= 0.0 && health <= 20.0 && saturation >= 0.0 && saturation <= 20.0) || d[14] > 20 || d[15] > 8 { return false }
     g.time = d[2].to_u64() | (d[3].to_u64() << 32)
-    g.body = Body { pos, half: HALF, height: TALL }
-    g.prev = pos
-    g.spawn = Vec3 { x: d[18].to_i32().to_f64() + 0.5, y: 100.0, z: d[FIXED].to_i32().to_f64() + 0.5 }
-    g.health = health
-    g.saturation = saturation
-    g.hunger = d[14]
-    g.selected = d[15].to_u64()
-    g.dead = d[16] & 1 != 0
-    g.landing = d[16] & 2 != 0
-    for i in 0..STACKS { g.slots[i] = unpack(d[19 + i]) }
-    g.held = unpack(d[19 + STACKS])
-    g.sleep = 0
-    g.bed = .None
-    if rest > 0 && d[after + 1].to_i32() >= 0 { g.bed = .Some(Cell { x: d[after].to_i32(), y: d[after + 1].to_i32(), z: d[after + 2].to_i32() }) }
+    g.me.body = Body { pos, half: HALF, height: TALL }
+    g.me.prev = pos
+    g.me.spawn = Vec3 { x: d[18].to_i32().to_f64() + 0.5, y: 100.0, z: d[FIXED].to_i32().to_f64() + 0.5 }
+    g.me.health = health
+    g.me.saturation = saturation
+    g.me.hunger = d[14]
+    g.me.selected = d[15].to_u64()
+    g.me.dead = d[16] & 1 != 0
+    g.me.landing = d[16] & 2 != 0
+    for i in 0..STACKS { g.me.slots[i] = unpack(d[19 + i]) }
+    g.me.held = unpack(d[19 + STACKS])
+    g.me.sleep = 0
+    g.me.bed = .None
+    if rest > 0 && d[after + 1].to_i32() >= 0 { g.me.bed = .Some(Cell { x: d[after].to_i32(), y: d[after + 1].to_i32(), z: d[after + 2].to_i32() }) }
     // items left in the grid or the hand go back
     g.close_screen()
     for i in 0..4u64 {
         let s = if d[0] >= 5 { unpack(d[after + 3 + i]) } else { core.item.Stack {} }
-        g.slots[WORN + i] = if fits(s.id, WORN + i) { s } else { core.item.Stack {} }
+        g.me.slots[WORN + i] = if fits(s.id, WORN + i) { s } else { core.item.Stack {} }
     }
     g.chests.clear()
     for i in 0..boxes {

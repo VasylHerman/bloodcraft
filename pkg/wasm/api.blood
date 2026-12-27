@@ -65,7 +65,7 @@ pub fn bc_next_mesh(h: u64, mut at: [i32], mut blocks: [u8], mut light: [u8]) ->
     defer { std.hot.box_put<sim.Game>(h, move g) }
     let cx = g.cx()
     let cz = g.cz()
-    let cy = sim.cell_of(g.body.pos.y) >> 4
+    let cy = sim.cell_of(g.me.body.pos.y) >> 4
     let .Some(c) = g.stream.next_mesh(mut g.grid, cx, cy, cz) else { return 0 }
     at[0] = c.0
     at[1] = c.1
@@ -91,11 +91,11 @@ pub fn bc_next_unload(h: u64, mut at: [i32]) -> u32 {
 pub fn bc_tick(h: u64, buttons: u32, pressed: u32, yaw: f64, pitch: f64, selected: u32) {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return }
     defer { std.hot.box_put<sim.Game>(h, move g) }
-    g.buttons = buttons
-    g.pressed = pressed
-    g.yaw = yaw
-    g.pitch = std.f64.clamp(pitch, -1.57, 1.57)
-    if selected < 9 { g.selected = selected.to_u64() }
+    g.me.buttons = buttons
+    g.me.pressed = pressed
+    g.me.yaw = yaw
+    g.me.pitch = std.f64.clamp(pitch, -1.57, 1.57)
+    if selected < 9 { g.me.selected = selected.to_u64() }
     g.tick()
 }
 
@@ -107,7 +107,7 @@ pub fn bc_act(h: u64, kind: u32, a: u32, b: u32) {
     defer { std.hot.box_put<sim.Game>(h, move g) }
     match kind {
         0 => g.click(a.to_u64(), b),
-        1 => if !g.dead { g.open_screen(sim.POCKET) },
+        1 => if !g.me.dead { g.open_screen(sim.POCKET) },
         2 => g.close_screen(),
         3 => g.respawn(),
         4 => g.throw_selected(a != 0),
@@ -130,8 +130,7 @@ pub fn bc_frame(h: u64, t: f64, mut view: [f64], mut hud: [u32], mut boxes: [f32
 pub fn bc_events(h: u64, mut out: [u32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
     defer { std.hot.box_put<sim.Game>(h, move g) }
-    let n = std.num.min(out.len(), g.events.len())
-    for i in 0..n { out[i] = g.events[i] }
+    let n = g.hear(g.at, mut out)
     g.events.clear()
     n.to_u32()
 }

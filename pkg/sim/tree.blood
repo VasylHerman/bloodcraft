@@ -64,7 +64,7 @@ pub fn Game.grow_tree(mut g: Game, x: i32, y: i32, z: i32) -> bool {
     }
     let trunk = Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 }
     let tall = (top - y + 1).to_f64()
-    if overlap(trunk, 0.5, tall, g.body.pos, HALF, TALL) { return false }
+    if g.on_player(trunk, 0.5, tall) { return false }
     for m in g.mobs { if overlap(trunk, 0.5, tall, m.body.pos, m.body.half, m.body.height) { return false } }
     for yy in y..=top { let _ = g.set_block(x, yy, z, core.block.LOG) }
     for yy in (top - 2)..=(top + 1) {
@@ -75,7 +75,7 @@ pub fn Game.grow_tree(mut g: Game, x: i32, y: i32, z: i32) -> bool {
                 if corner && (yy > top || g.rng.next() & 1 == 0) { continue }
                 if g.grid.get(x + dx, yy, z + dz) != core.block.AIR { continue }
                 let c = Vec3 { x: (x + dx).to_f64() + 0.5, y: yy.to_f64(), z: (z + dz).to_f64() + 0.5 }
-                if overlap(c, 0.5, 1.0, g.body.pos, HALF, TALL) { continue }
+                if g.on_player(c, 0.5, 1.0) { continue }
                 let _ = g.set_block(x + dx, yy, z + dz, core.block.LEAVES)
             }
         }
