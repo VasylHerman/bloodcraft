@@ -7,6 +7,9 @@ pub fn Game.place_door(mut g: Game, x: i32, y: i32, z: i32) -> bool {
     // the edge towards the player
     let side: u8 = if d.x.abs() > d.z.abs() { if d.x < 0.0 { 1 } else { 0 } } else if d.z < 0.0 { 3 } else { 2 }
     let b = core.block.DOOR + side * 2
+    let (hx, hz) = DIRS[core.block.hinge(side).to_u64()]
+    let left = g.grid.get(x + hx, y, z + hz)
+    if core.block.is_door(left) && left < core.block.RIGHT_DOOR && core.block.door_side(left) == side { b = core.block.RIGHT_DOOR + side * 2 }
     let o = door_box(b, x, y, z)
     o.hi[1] += 1.0
     if body_meets(g.body.pos, HALF, TALL, o) { return false }
@@ -18,10 +21,12 @@ pub fn Game.place_door(mut g: Game, x: i32, y: i32, z: i32) -> bool {
 
 pub fn Game.swing_door(mut g: Game, x: i32, y: i32, z: i32) {
     let low = if core.block.is_door(g.grid.get(x, y - 1, z)) { y - 1 } else { y }
-    let b = core.block.DOOR + (g.grid.get(x, low, z) - core.block.DOOR ^ 1)
+    let was = g.grid.get(x, low, z)
+    let base = core.block.door_base(was)
+    let b = base + (was - base ^ 1)
     let _ = g.set_block(x, low, z, b)
     if core.block.is_door(g.grid.get(x, low + 1, z)) { let _ = g.set_block(x, low + 1, z, b) }
-    g.sound(SND_DOOR, (b - core.block.DOOR & 1).to_u32(), Vec3 { x: x.to_f64() + 0.5, y: low.to_f64(), z: z.to_f64() + 0.5 })
+    g.sound(SND_DOOR, (b - base & 1).to_u32(), Vec3 { x: x.to_f64() + 0.5, y: low.to_f64(), z: z.to_f64() + 0.5 })
 }
 
 /// Called with one half already gone.

@@ -71,6 +71,6 @@ pub fn decode(data: [u8], mut out: [u8]) -> bool requires out.len() == CHUNK_CEL
             out[section_cell(s, k)] = data[pal + v]
         }
     }
-    for b in out { if b >= core.block.COUNT { return false } }
+    for b in out { if !core.block.exists(b) { return false } }
     at == data.len()
 }

@@ -32,7 +32,7 @@ test "chunks have bedrock, air on top and only known blocks" (seed: u64) {
             assert a[cell(x, 127, z)] == core.block.AIR
         }
     }
-    for b in a { assert b < core.block.COUNT }
+    for b in a { assert core.block.exists(b) }
 }
 
 test "point cave query agrees with generated chunks" {

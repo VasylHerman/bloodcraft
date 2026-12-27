@@ -86,6 +86,7 @@ test "worst cases fit their buffers" {
     assert build(b).n.cutout == 20480
     assert build(Vec.filled<u8>(PAD_CELLS, core.block.WALL_TORCH)).n.cutout == 20480
     assert build(Vec.filled<u8>(PAD_CELLS, core.block.DOOR)).n.cutout == 20480
+    assert build(Vec.filled<u8>(PAD_CELLS, core.block.RIGHT_DOOR)).n.cutout == 20480
     for z in -1..=16i32 { for x in -1..=16i32 { for y in -1..=16i32 { b[pad_at(x, y, z)] = if (x + y + z) & 1 == 0 { core.block.LEAVES } else { core.block.AIR } } } }
     assert build(b).n.cutout == 12288
     for z in -1..=16i32 { for x in -1..=16i32 { for y in -1..=16i32 { b[pad_at(x, y, z)] = if (x + y + z) & 1 == 0 { core.block.WATER } else { core.block.AIR } } } }

@@ -12,6 +12,6 @@ No page was read for this one; everything below is recalled.
 | Aiming | at the panel only, so clicks pass through an open doorway | recalled | clicks pass an open doorway |
 | Mobs | paths treat a shut door as a wall and an open one as free | recalled | zombies stay behind a shut door |
 | Breaking | hardness 3, axe; either half removes both and drops one | recalled | doors are placed whole and removed whole |
+| Pairs | a door placed to the right of one with the same edge and a left hinge gets a right hinge | recalled | double doors mirror |
 
-Gaps: two doors side by side do not mirror their hinges. Zombies neither open nor break doors.
-Pigs are too wide for a doorway. The selection outline is a full block.
+Gaps: pairs open one at a time, and walls beside a door do not choose its hinge. Pigs and sheep are too wide for a doorway. The selection outline is a full block.

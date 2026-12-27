@@ -311,9 +311,38 @@ test "zombies stay behind a shut door" {
     }
 }
 
+test "double doors mirror" {
+    for k in 0..4u64 {
+        let g = arena()
+        g.yaw = k.to_f64() * std.f64.PI / 2.0
+        let d = facing(g.yaw, 0.0)
+        // to the right of the view
+        let rx = (-d.z).round().to_i32()
+        let rz = d.x.round().to_i32()
+        assert g.place_door(20, 11, 20) && g.place_door(20 + rx, 11, 20 + rz)
+        let a = g.grid.get(20, 11, 20)
+        let b = g.grid.get(20 + rx, 11, 20 + rz)
+        assert b == a - core.block.DOOR + core.block.RIGHT_DOOR && core.block.is_shut(b)
+        // shut on the same edge, open on opposite outer ones
+        assert core.block.door_edge(a) == core.block.door_edge(b)
+        g.swing_door(20, 11, 20)
+        g.swing_door(20 + rx, 12, 20 + rz)
+        let p = core.block.door_edge(g.grid.get(20, 11, 20))
+        let q = core.block.door_edge(g.grid.get(20 + rx, 12, 20 + rz))
+        assert DIRS[p.to_u64()] == (-rx, -rz) && DIRS[q.to_u64()] == (rx, rz)
+        g.drops.clear()
+        g.pop_block(20 + rx, 11, 20 + rz, 0)
+        assert g.drops[0].s.id == core.block.DOOR && core.block.is_door(g.grid.get(20, 11, 20))
+        // a third one starts a new pair
+        assert g.place_door(20 + rx, 11, 20 + rz) && g.place_door(20 + rx * 2, 11, 20 + rz * 2)
+        assert g.grid.get(20 + rx * 2, 11, 20 + rz * 2) == a
+    }
+}
+
 test "doors survive a save" {
     let g = doorway()
     g.swing_door(24, 11, 20)
+    assert g.place_door(30, 11, 26) && g.place_door(31, 11, 26)
     let b = g.grid.get(24, 11, 20)
     let c = Vec.filled<u8>(world.CHUNK_CELLS, 0)
     for y in 0..world.H { for z in 16..32i32 { for x in 16..32i32 { c[world.cell(x & 15, y, z & 15)] = g.grid.get(x, y, z) } } }
@@ -322,6 +351,7 @@ test "doors survive a save" {
     let n = world.encode(c, mut bytes)
     assert world.decode(bytes.view_of()[0..n], mut out)
     assert out[world.cell(8, 11, 4)] == b && out[world.cell(8, 12, 4)] == b
+    assert out[world.cell(15, 11, 10)] >= core.block.RIGHT_DOOR
 }
 
 test "water spreads 7 blocks, one step per 5 ticks, and drains" {

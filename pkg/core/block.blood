@@ -40,6 +40,8 @@ pub const WALL_TORCH: u8 = 45
 pub const DOOR: u8 = 49
 pub const WOOL: u8 = 57
 pub const COUNT: u8 = 58
+/// As `DOOR`, hinged on the right. Never an item, so it sits above the item ids.
+pub const RIGHT_DOOR: u8 = 120
 /// Fills unloaded chunks: solid and opaque, never meshed.
 pub const VOID: u8 = 255
 
@@ -55,6 +57,7 @@ pub const FILTER: u8 = 64
 
 priv fn flags_of(b: u64) -> u8 {
     if b == 0 { return REPLACEABLE }
+    if b >= 120 && b < 128 { return CUTOUT }
     if b >= 16 && b <= 24 { return FLUID | REPLACEABLE | FILTER }
     if b == LEAVES.to_u64() { return SOLID | CUTOUT | FILTER }
     if b == GLASS.to_u64() || b == CACTUS.to_u64() { return SOLID | CUTOUT }
@@ -86,12 +89,14 @@ pub fn is_replaceable(b: u8) -> bool { flags(b) & REPLACEABLE != 0 }
 pub fn is_bed(b: u8) -> bool { b >= BED && b < BED + 8 }
 pub fn is_wall_torch(b: u8) -> bool { b >= WALL_TORCH && b < WALL_TORCH + 4 }
 @inline(always)
-pub fn is_door(b: u8) -> bool { b >= DOOR && b < DOOR + 8 }
-pub fn is_shut(b: u8) -> bool { is_door(b) && (b - DOOR) & 1 == 0 }
-/// Edge a door panel is on now: 0..=3 is -x +x -z +z.
-pub fn door_edge(b: u8) -> u8 {
-    let side = (b - DOOR) / 2
-    if is_shut(b) { return side }
+pub fn is_door(b: u8) -> bool { (b >= DOOR && b < DOOR + 8) || (b >= RIGHT_DOOR && b < RIGHT_DOOR + 8) }
+/// Whether chunks may hold this id.
+pub fn exists(b: u8) -> bool { b < COUNT || is_door(b) }
+pub fn door_base(b: u8) -> u8 { if b >= RIGHT_DOOR { RIGHT_DOOR } else { DOOR } }
+pub fn door_side(b: u8) -> u8 { (b - door_base(b)) / 2 }
+pub fn is_shut(b: u8) -> bool { is_door(b) && (b - door_base(b)) & 1 == 0 }
+/// The hinge end of a side, seen from outside with the hinge on the left.
+pub fn hinge(side: u8) -> u8 {
     match side {
         0 => 2,
         1 => 3,
@@ -99,9 +104,14 @@ pub fn door_edge(b: u8) -> u8 {
         _ => 0,
     }
 }
+/// Edge a door panel is on now: 0..=3 is -x +x -z +z.
+pub fn door_edge(b: u8) -> u8 {
+    let side = door_side(b)
+    if is_shut(b) { side } else if b >= RIGHT_DOOR { hinge(side) ^ 1 } else { hinge(side) }
+}
 /// Drawn as its own shape, not a cube.
 @inline(always)
-pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < WOOL) }
+pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < WOOL) || is_door(b) }
 
 pub fn emission(b: u8) -> u32 {
     if b == TORCH || is_wall_torch(b) { 14 } else if b == FURNACE_LIT { 13 } else { 0 }

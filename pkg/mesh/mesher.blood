@@ -309,9 +309,10 @@ priv fn door(b: u8, upper: bool, l: u8, x: u32, y: u32, z: u32, mut solid: [u32]
     let x1 = if edge == 0 { x + 3 } else { x + 16 }
     let z0 = if edge == 3 { z + 13 } else { z }
     let z1 = if edge == 2 { z + 3 } else { z + 16 }
-    let side = (b - core.block.DOOR) / 2
+    let side = core.block.door_side(b)
     // the knob is far from the hinge
     let high = side == 0 || side == (if core.block.is_shut(b) { 3 } else { 2 })
+    if core.block.is_shut(b) && b >= core.block.RIGHT_DOOR { high = !high }
     let inner: u32 = if upper { 2 } else { 3 }
     for face in 0..6u32 {
         if face == inner { continue }
