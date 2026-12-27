@@ -20,9 +20,11 @@ pub struct Arrow {
     /// Shot by a player: hits mobs and can be picked up.
     mine: bool = false
     full: bool = false
+    /// A thrown egg.
+    pub egg: bool = false
 }
 
-fn stops_arrow(b: u8) -> bool { core.block.is_solid(b) || core.block.is_door(b) }
+fn stops_arrow(b: u8) -> bool { core.block.is_solid(b) || core.block.is_thin(b) }
 fn length(v: Vec3) -> f64 { (v.x * v.x + v.y * v.y + v.z * v.z).sqrt() }
 priv fn along(p: Vec3, d: Vec3, k: f64) -> Vec3 { Vec3 { x: p.x + d.x * k, y: p.y + d.y * k, z: p.z + d.z * k } }
 
@@ -116,10 +118,17 @@ priv fn Game.arrow_step(mut g: Game, mut a: Arrow) -> bool {
     let d = if speed > 0.0001 { along(Vec3 {}, a.vel, 1.0 / speed) } else { Vec3 { x: 0.0, y: -1.0, z: 0.0 } }
     let wall = cast(g.grid, a.pos, d, speed, stops_arrow)
     let reach = if wall is .Some(h) { h.dist } else { speed }
-    if g.arrow_hits(a, d, reach, speed) { return false }
+    if g.arrow_hits(a, d, reach, speed) {
+        if a.egg { g.hatch(a.pos) }
+        return false
+    }
     if speed > 0.0001 { a.point() }
     if wall is .Some(h) {
         a.pos = along(a.pos, d, std.f64.max(h.dist - 0.02, 0.0))
+        if a.egg {
+            g.hatch(a.pos)
+            return false
+        }
         a.stuck = true
         a.age = 0
         g.sound(SND_DIG, material(g.grid.get(h.x, h.y, h.z)), a.pos)
@@ -127,7 +136,7 @@ priv fn Game.arrow_step(mut g: Game, mut a: Arrow) -> bool {
     }
     a.pos = along(a.pos, a.vel, 1.0)
     let k: f64 = if core.block.is_water(g.grid.get(cell_of(a.pos.x), cell_of(a.pos.y), cell_of(a.pos.z))) { 0.6 } else { 0.99 }
-    a.vel = Vec3 { x: a.vel.x * k, y: a.vel.y * k - 0.05, z: a.vel.z * k }
+    a.vel = Vec3 { x: a.vel.x * k, y: a.vel.y * k - (if a.egg { 0.03 } else { 0.05 }), z: a.vel.z * k }
     true
 }
 
@@ -161,6 +170,7 @@ priv fn Game.arrow_hits(mut g: Game, a: Arrow, d: Vec3, reach: f64, speed: f64) 
         }
     }
     let .Some(i) = who else { return false }
+    if a.egg { return true }
     let hurt = (speed * 2.0).ceil()
     if a.full { hurt += g.rng.below(hurt.to_u32() / 2 + 2).to_f64() }
     if a.mine {

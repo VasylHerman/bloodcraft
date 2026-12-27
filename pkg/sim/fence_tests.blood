@@ -1,0 +1,148 @@
+namespace sim
+
+/// A closed ring of fences around x, z 20..=28.
+priv fn ring(mut g: Game) { for i in 20..=28i32 { for (x, z) in [(i, 20i32), (i, 28), (20, i), (28, i)] { put_block(mut g, x, 11, z, core.block.FENCE) } } }
+
+test "fences and gates are made and placed" {
+    let (p, s) = (core.block.PLANKS, core.item.STICK)
+    assert craft([p, s, p, p, s, p, 0, 0, 0]) == core.item.Stack { id: core.block.FENCE, n: 3 } && craft([0, 0, 0, s, p, s, s, p, s]) == core.item.Stack { id: core.block.GATE, n: 1 }
+    assert !core.block.exists(core.block.GATE) && core.item.exists(core.block.GATE) && !core.item.exists(core.block.GATES)
+    for (yaw, to) in [(0.0f64, core.block.GATES), (std.f64.PI / 2.0, core.block.GATES + 2)] {
+        let g = arena()
+        g.me.yaw = yaw
+        use_once(mut g, core.block.GATE, 2, -0.7)
+        let n: u32 = 0
+        for z in 20..29i32 { for x in 20..29i32 { if g.grid.get(x, 11, z) == to { n += 1 } } }
+        assert n == 1 && g.me.slots[0].n == 1
+        assert yields(to + 1, 0) == core.block.GATE
+        // not where the player stands
+        g.me.use_wait = 0
+        use_once(mut g, core.block.FENCE, 2, -1.57)
+        assert g.me.slots[0].n == 2
+    }
+}
+
+test "fences join" {
+    let g = arena()
+    put_block(mut g, 24, 11, 20, core.block.FENCE)
+    let side = Vec3 { x: 24.8, y: 11.0, z: 20.5 }
+    assert collides(g.grid, Vec3 { x: 24.5, y: 12.4, z: 20.5 }, 0.1, 0.5) && !collides(g.grid, Vec3 { x: 24.5, y: 12.5, z: 20.5 }, 0.1, 0.5)
+    assert !collides(g.grid, side, 0.1, 0.5)
+    for b in [core.block.FENCE, core.block.STONE, core.block.GATES, core.block.GATES + 1] {
+        put_block(mut g, 25, 11, 20, b)
+        assert collides(g.grid, side, 0.1, 0.5)
+    }
+    for b in [core.block.GATES + 2, core.block.LEAVES, core.block.TORCH, core.block.AIR] {
+        put_block(mut g, 25, 11, 20, b)
+        assert !collides(g.grid, side, 0.1, 0.5)
+    }
+}
+
+test "nobody jumps a fence" {
+    let g = arena()
+    ring(mut g)
+    for k in 0..8u32 {
+        g.me.yaw = k.to_f64() * 0.8
+        g.me.buttons = FORWARD | SPRINT | JUMP
+        for _ in 0..60u32 {
+            g.tick()
+            let p = g.me.body.pos
+            assert p.x > 20.9 && p.x < 28.1 && p.z > 20.9 && p.z < 28.1 && p.y < 12.4
+        }
+    }
+}
+
+test "gates open and shut" {
+    let g = arena()
+    ring(mut g)
+    put_block(mut g, 24, 11, 20, core.block.GATES)
+    g.me.body.pos.z = 22.5
+    g.me.buttons = FORWARD
+    run(mut g, 40)
+    assert near(g.me.body.pos.z, 20.925, 0.001)
+    g.me.yaw = 0.0
+    use_once(mut g, 0, 0, -1.2)
+    assert g.grid.get(24, 11, 20) == core.block.GATES + 1
+    // can still be aimed at
+    use_once(mut g, 0, 0, -1.2)
+    assert g.grid.get(24, 11, 20) == core.block.GATES
+    use_once(mut g, 0, 0, -1.2)
+    g.me.buttons = FORWARD
+    run(mut g, 20)
+    assert g.me.body.pos.z < 19.5
+}
+
+test "animals stay behind fences" {
+    let g = arena()
+    ring(mut g)
+    g.me.body.pos = Vec3 { x: 24.5, y: 11.0, z: 32.5 }
+    g.me.slots[0] = core.item.Stack { id: core.item.WHEAT, n: 1 }
+    g.mobs.clear()
+    mob_at(mut g, SHEEP, 24.5, 24.5)
+    mob_at(mut g, PIG, 22.5, 24.5)
+    mob_at(mut g, CHICKEN, 26.5, 24.5)
+    for i in 0..3u64 { g.mobs[i].age = if i == 1 { -9000 } else { 0 } }
+    g.mobs[1].fit()
+    for t in 0..1500u32 {
+        g.mobs.truncate(3)
+        if t == 700 { g.me.slots[0] = core.item.Stack { id: core.item.SEEDS, n: 1 } }
+        g.tick()
+        for i in 0..3u64 {
+            let p = g.mobs[i].body.pos
+            assert p.x > 20.5 && p.x < 28.5 && p.z > 20.5 && p.z < 28.5
+        }
+    }
+    // out through the gate, once it is open
+    put_block(mut g, 24, 11, 28, core.block.GATES + 1)
+    for _ in 0..600u32 {
+        g.mobs.truncate(3)
+        g.tick()
+    }
+    assert g.mobs[2].body.pos.z > 28.0
+}
+
+test "the young follow" {
+    let g = arena()
+    g.mobs.clear()
+    mob_at(mut g, SHEEP, 14.5, 14.5)
+    mob_at(mut g, SHEEP, 14.5, 20.5)
+    g.mobs[1].age = -9000
+    g.mobs[1].fit()
+    assert g.wish(1) is .Some(_) && g.wish(0) is .None
+    g.mobs[1].body.pos.z = 17.0
+    assert g.wish(1) is .None
+    g.mobs[1].body.pos.z = 24.0
+    assert g.wish(1) is .None
+}
+
+test "chickens lay eggs" {
+    let g = arena()
+    g.drops.clear()
+    let m = Mob.new(CHICKEN, Vec3 { x: 20.5, y: 11.0, z: 20.5 })
+    for _ in 0..180000u32 { g.live(mut m) }
+    assert g.drops.len() > 8 && g.drops.len() < 35
+    for d in g.drops { assert d.s.id == core.item.EGG }
+    g.drops.clear()
+    m.age = -24000
+    for _ in 0..20000u32 { g.live(mut m) }
+    assert g.drops.len() == 0
+}
+
+test "thrown eggs hatch" {
+    let g = arena()
+    let chicks: u64 = 0
+    for _ in 0..200u32 {
+        g.mobs.clear()
+        g.me.use_wait = 0
+        use_once(mut g, core.item.EGG, 2, -0.3)
+        assert g.me.slots[0].n == 1 && g.arrows.len() == 1 && g.arrows[0].egg
+        for _ in 0..25u32 {
+            g.mobs.truncate(0)
+            if g.arrows.len() == 0 { break }
+            g.tick()
+            for m in g.mobs { if m.kind == CHICKEN && m.age < 0 && m.kept { chicks += 1 } }
+        }
+        assert g.arrows.len() == 0
+    }
+    assert chicks > 10 && chicks < 45
+}

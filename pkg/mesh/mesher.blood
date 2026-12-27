@@ -152,7 +152,8 @@ priv fn plane(face: u32, s: i32) -> u32 { (s.to_u32() + (face & 1)) * 16 }
 @inline(always)
 priv fn slot(mut n: Counts, cut: bool, cap: u64) -> u64 {
     if cut {
-        n.cutout += 1
+        // fences can ask for more than fits: then the last ones are not drawn
+        if (n.cutout + n.opaque).to_u64() < cap { n.cutout += 1 }
         cap - n.cutout.to_u64()
     } else {
         n.opaque += 1
@@ -343,6 +344,52 @@ priv fn door(b: u8, upper: bool, l: u8, x: u32, y: u32, z: u32, mut solid: [u32]
     }
 }
 
+/// A wooden bar between two corners, given from the cell's corner.
+priv fn bar(o: [u32; 3], lo: [u32; 3], hi: [u32; 3], c: u32, mut solid: [u32], mut n: Counts, cap: u64) {
+    let (x0, y0, z0) = (o[0] + lo[0], o[1] + lo[1], o[2] + lo[2])
+    let (x1, y1, z1) = (o[0] + hi[0], o[1] + hi[1], o[2] + hi[2])
+    for face in 0..6u32 {
+        let p = match face {
+            0 => rect(0, x0, y0, z0, y1, z1),
+            1 => rect(1, x1, y0, z0, y1, z1),
+            2 => rect(2, y0, x0, z0, x1, z1),
+            3 => rect(3, y1, x0, z0, x1, z1),
+            4 => rect(4, z0, x0, y0, x1, y1),
+            _ => rect(5, z1, x0, y0, x1, y1),
+        }
+        let q = slot(mut n, true, cap)
+        emit(mut solid, q, face, core.block.texture(core.block.PLANKS, face), p, [c, c, c, c])
+    }
+}
+
+/// A post, and two rails to each side that joins.
+priv fn fence(blocks: [u8], i: i32, l: u8, o: [u32; 3], mut solid: [u32], mut n: Counts, cap: u64) {
+    let c = flat_light(l)
+    bar(o, [6, 0, 6], [10, 16, 10], c, mut solid, mut n, cap)
+    for y in [6u32, 12] {
+        if core.block.joins(blocks[at(i - DX)], 0) { bar(o, [0, y, 7], [6, y + 3, 9], c, mut solid, mut n, cap) }
+        if core.block.joins(blocks[at(i + DX)], 0) { bar(o, [10, y, 7], [16, y + 3, 9], c, mut solid, mut n, cap) }
+        if core.block.joins(blocks[at(i - DZ)], 1) { bar(o, [7, y, 0], [9, y + 3, 6], c, mut solid, mut n, cap) }
+        if core.block.joins(blocks[at(i + DZ)], 1) { bar(o, [7, y, 10], [9, y + 3, 16], c, mut solid, mut n, cap) }
+    }
+}
+
+priv fn gate(b: u8, l: u8, o: [u32; 3], mut solid: [u32], mut n: Counts, cap: u64) {
+    let c = flat_light(l)
+    let open = core.block.is_open_gate(b)
+    let deep = core.block.gate_axis(b) == 1
+    // laid out along x, turned for the other axis
+    let bars: [[u32; 6]; 8] = if open {
+        [[0, 5, 7, 2, 16, 9], [14, 5, 7, 16, 16, 9], [0, 6, 9, 2, 9, 16], [0, 12, 9, 2, 15, 16], [0, 9, 13, 2, 12, 16], [14, 6, 9, 16, 9, 16], [14, 12, 9, 16, 15, 16], [14, 9, 13, 16, 12, 16]]
+    } else {
+        [[0, 5, 7, 2, 16, 9], [14, 5, 7, 16, 16, 9], [2, 6, 7, 14, 9, 9], [2, 12, 7, 14, 15, 9], [6, 9, 7, 10, 12, 9], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]]
+    }
+    for v in bars {
+        if v[3] == 0 { continue }
+        if deep { bar(o, [v[2], v[1], v[0]], [v[5], v[4], v[3]], c, mut solid, mut n, cap) } else { bar(o, [v[0], v[1], v[2]], [v[3], v[4], v[5]], c, mut solid, mut n, cap) }
+    }
+}
+
 /// A full-width box 9 high.
 priv fn bed(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
     let c = flat_light(l)
@@ -385,6 +432,10 @@ pub fn section(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32]) ->
                     ladder(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.is_door(b) {
                     door(b, core.block.is_door(blocks[at(i - DY)]), light[at(i)], px, py, pz, mut solid, mut n, cap)
+                } else if b == core.block.FENCE {
+                    fence(blocks, i, light[at(i)], [px, py, pz], mut solid, mut n, cap)
+                } else if core.block.is_gate(b) {
+                    gate(b, light[at(i)], [px, py, pz], mut solid, mut n, cap)
                 } else if core.block.is_bed(b) {
                     bed(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.flags(b) & core.block.CROSS != 0 {

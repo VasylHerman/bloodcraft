@@ -106,7 +106,7 @@ test "meshing does not allocate" {
 }
 
 test "tiles for real blocks and items are not blank" {
-    let px = Vec.filled<u32>(38656, 0)
+    let px = Vec.filled<u32>(39424, 0)
     mesh.art.paint(mut px)
     for id in 1..112u32 {
         if (id >= core.block.COUNT.to_u32() && id < 64) || (id > 76 && id < 80) { continue }
@@ -115,4 +115,13 @@ test "tiles for real blocks and items are not blank" {
         for i in 0..256u64 { if px[t * 256 + i] >> 24 != 0 { lit += 1 } }
         assert lit > 12
     }
+}
+
+test "a section full of fences fits" {
+    let blocks = Vec.filled<u8>(PAD_CELLS, core.block.FENCE)
+    let light = Vec.filled<u8>(PAD_CELLS, 0xf0)
+    let solid = Vec.filled<u32>(MAX_QUADS * QUAD, 0)
+    let water = Vec.filled<u32>(MAX_FLUID_QUADS * QUAD, 0)
+    let n = section(blocks, light, mut solid, mut water)
+    assert n.cutout.to_u64() == MAX_QUADS && n.opaque == 0
 }

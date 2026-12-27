@@ -119,7 +119,7 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
         put_vec(mut out, at + 6, a.vel)
         out[at + 12] = a.yaw.to_f32().to_bits()
         out[at + 13] = a.pitch.to_f32().to_bits()
-        out[at + 14] = a.age | (if a.stuck { 1 << 16 } else { 0 }) | (if a.mine { 1 << 17 } else { 0 }) | (if a.full { 1 << 18 } else { 0 })
+        out[at + 14] = a.age | (if a.stuck { 1 << 16 } else { 0 }) | (if a.mine { 1 << 17 } else { 0 }) | (if a.full { 1 << 18 } else { 0 }) | (if a.egg { 1 << 19 } else { 0 })
         at += ARROW_WORDS
     }
     at
@@ -258,7 +258,7 @@ priv fn Game.load_arrows(mut g: Game, d: [u32], from: u64, n: u64) {
         let pitch = std.f32.from_bits(d[at + 13]).to_f64()
         if !sane(pos) || !(length(vel) < 10.0) || !(yaw.abs() < 10.0) || !(pitch.abs() < 10.0) { continue }
         let w = d[at + 14]
-        g.arrows.push(Arrow { id: g.number(), pos, prev: pos, vel, yaw, pitch, age: w & 0xffff, stuck: w & (1 << 16) != 0, mine: w & (1 << 17) != 0, full: w & (1 << 18) != 0 })
+        g.arrows.push(Arrow { id: g.number(), pos, prev: pos, vel, yaw, pitch, age: w & 0xffff, stuck: w & (1 << 16) != 0, mine: w & (1 << 17) != 0, full: w & (1 << 18) != 0, egg: w & (1 << 19) != 0 })
     }
 }
 

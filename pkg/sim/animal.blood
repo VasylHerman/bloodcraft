@@ -32,6 +32,10 @@ fn Game.live(mut g: Game, mut m: Mob) {
             m.fit()
         }
     }
+    if m.kind == CHICKEN && m.age >= 0 && m.dying == 0 && g.rng.below(9000) == 0 {
+        g.spill(cell_of(m.body.pos.x), cell_of(m.body.pos.y), cell_of(m.body.pos.z), core.item.Stack { id: core.item.EGG, n: 1 })
+        g.sound(SND_CHICKEN, 1, m.body.pos)
+    }
     if m.bare && g.rng.below(1000) == 0 && g.grid.get(cell_of(m.body.pos.x), cell_of(m.body.pos.y - 0.1), cell_of(m.body.pos.z)) == core.block.GRASS { m.bare = false }
 }
 
@@ -65,7 +69,41 @@ fn Game.wish(g: Game, i: u64) -> Option<Wish> {
         best = d
         found = .Some(Wish { to: g.body_of(k).pos })
     }
+    if m.age >= 0 || found is .Some(_) { return found }
+    best = 8.0
+    for o in g.mobs {
+        if o.kind != m.kind || o.age < 0 || o.dying > 0 { continue }
+        let d = away(o.body.pos, m.body.pos)
+        if d >= best { continue }
+        best = d
+        found = if d > 3.0 { .Some(Wish { to: o.body.pos }) } else { .None }
+    }
     found
+}
+
+/// Throw the current player's egg.
+fn Game.throw_egg(mut g: Game) {
+    let e = g.eye()
+    let d = facing(g.me.yaw, g.me.pitch)
+    g.fly(Vec3 { x: e.x, y: e.y - 0.1, z: e.z }, Vec3 { x: d.x * 1.5, y: d.y * 1.5, z: d.z * 1.5 }, true, false)
+    g.arrows[g.arrows.len() - 1].egg = true
+}
+
+/// An egg broke.
+fn Game.hatch(mut g: Game, at: Vec3) {
+    g.sound(SND_BREAK, 4, at)
+    if g.rng.below(8) == 0 && g.room() && g.mobs.len() < MAX_MOBS { g.add_young(CHICKEN, at, 0.0) }
+}
+
+priv fn Game.add_young(mut g: Game, kind: u8, at: Vec3, yaw: f64) {
+    let m = Mob.new(kind, at)
+    m.id = g.number()
+    m.age = -YOUNG
+    m.kept = true
+    m.yaw = yaw
+    m.prev_yaw = yaw
+    m.fit()
+    g.mobs.push(m)
 }
 
 priv fn Game.room(g: Game) -> bool {
@@ -118,13 +156,6 @@ fn Game.breed(mut g: Game) {
             g.mobs[p].age = REST
         }
         if !g.room() || g.mobs.len() >= MAX_MOBS { continue }
-        let young = Mob.new(m.kind, m.body.pos)
-        young.id = g.number()
-        young.age = -YOUNG
-        young.kept = true
-        young.yaw = m.yaw
-        young.prev_yaw = m.yaw
-        young.fit()
-        g.mobs.push(young)
+        g.add_young(m.kind, m.body.pos, m.yaw)
     }
 }

@@ -266,6 +266,11 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
         if flat(a.pos, g.me.body.pos) > SIGHT { continue }
         let pos = between(a.prev, a.pos, t)
         let e = Pose { pos, yaw: a.yaw, light: g.grid.light_at(cell_of(pos.x), cell_of(pos.y), cell_of(pos.z)), tint: 0.0 }
+        if a.egg {
+            let tile = icon(core.item.EGG).to_f32()
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.0, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.15, hy: 0.15, hz: 0.015, pitch: 0.0, tile, front: tile })
+            continue
+        }
         let wood = core.block.texture(core.block.LOG, 0).to_f32()
         let tip = core.block.texture(core.block.COBBLE, 0).to_f32()
         put(mut out, mut n, e, Part { px: 0.0, py: 0.0, pz: 0.0, oy: 0.0, oz: 0.3, hx: 0.022, hy: 0.022, hz: 0.3, pitch: a.pitch, tile: wood, front: wood })

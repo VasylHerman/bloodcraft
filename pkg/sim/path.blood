@@ -68,7 +68,7 @@ priv fn clear(g: world.Grid, x: i32, y: i32, z: i32) -> bool { open(g, x, y, z, 
 /// Free to walk through; `doors` counts shut doors as free.
 priv fn open(g: world.Grid, x: i32, y: i32, z: i32, doors: bool) -> bool {
     let b = g.get(x, y, z)
-    !core.block.is_solid(b) && (doors || !core.block.is_shut(b))
+    !core.block.is_solid(b) && !core.block.is_barrier(b) && (doors || !core.block.is_shut(b))
 }
 
 /// Whether a two-block-tall walker can stand here.

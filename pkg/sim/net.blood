@@ -189,7 +189,7 @@ pub fn Game.snapshot(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out.le
         if flat(a.pos, b.pos) > SIGHT { continue }
         out[at] = a.id | (turn8(a.yaw) << 16) | (turn8(a.pitch) << 24)
         out[at + 1] = put_xz(a.pos, ox, oz)
-        out[at + 2] = put_y(a.pos.y)
+        out[at + 2] = put_y(a.pos.y) | (if a.egg { 1 << 16 } else { 0 })
         at += 3
     }
     out[from] = ((at - from) / 3).to_u32()
@@ -499,6 +499,7 @@ priv fn Game.take_arrows(mut g: Game, d: [u32], ox: f64, oz: f64) {
             g.arrows.push(Arrow { id, pos, prev: pos, vel: pos })
         }
         g.arrows[at].vel = pos
+        g.arrows[at].egg = w[2] >> 16 & 1 != 0
         g.arrows[at].yaw = (w[0] >> 16 & 255).to_f64() / 256.0 * std.f64.PI * 2.0
         g.arrows[at].pitch = (w[0] >> 24).to_f64() / 256.0 * std.f64.PI * 2.0
         g.arrows[at].age = 0

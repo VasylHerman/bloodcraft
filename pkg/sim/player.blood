@@ -256,6 +256,7 @@ pub fn yields(b: u8, roll: u32) -> u8 {
     if core.block.is_wall_torch(b) { return core.block.TORCH }
     if core.block.is_door(b) { return core.block.DOOR }
     if core.block.is_ladder(b) { return core.block.LADDER }
+    if core.block.is_gate(b) { return core.block.GATE }
     if core.block.is_wheat(b) && b != core.block.RIPE { return core.item.SEEDS }
     match b {
         1 => core.block.COBBLE,
@@ -434,6 +435,14 @@ priv fn Game.use_item(mut g: Game) {
             g.me.eating = 0
             return
         }
+        if core.block.is_gate(b) && !g.down(SNEAK) {
+            if clicked {
+                let _ = g.set_block(h.x, h.y, h.z, b ^ 1)
+                g.sound(SND_DOOR, (b & 1 ^ 1).to_u32(), Vec3 { x: h.x.to_f64() + 0.5, y: h.y.to_f64(), z: h.z.to_f64() + 0.5 })
+            }
+            g.me.eating = 0
+            return
+        }
         if clicked && !g.down(SNEAK) {
             if b == core.block.TABLE {
                 g.open_screen(TABLE)
@@ -468,6 +477,14 @@ priv fn Game.use_item(mut g: Game) {
     }
     if s.n > 0 && (s.id == core.item.BUCKET || s.id == core.item.WATER_BUCKET) {
         if clicked { g.use_bucket(s) }
+        g.me.eating = 0
+        return
+    }
+    if s.n > 0 && s.id == core.item.EGG {
+        g.throw_egg()
+        s.n -= 1
+        g.me.slots[g.me.selected] = if s.n == 0 { core.item.Stack {} } else { s }
+        g.me.use_wait = 4
         g.me.eating = 0
         return
     }
@@ -555,8 +572,12 @@ priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
         if core.block.is_replaceable(over) || h.face == 2 || h.face == 3 { return false }
         id += if h.face < 2 { 1 - h.face.to_u8() } else { 7 - h.face.to_u8() }
     }
+    if id == core.block.GATE {
+        let d = facing(g.me.yaw, 0.0)
+        id = core.block.GATES + (if d.x.abs() > d.z.abs() { 2 } else { 0 })
+    }
     if core.block.needs_support(id) && !supported(g.grid, id, x, y, z) { return false }
-    if core.block.is_solid(id) {
+    if core.block.is_solid(id) || core.block.is_barrier(id) {
         let c = Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 }
         if g.on_player(c, 0.4999, 0.9999) { return false }
         for m in g.mobs { if overlap(c, 0.4999, 0.9999, m.body.pos, m.body.half, m.body.height) { return false } }

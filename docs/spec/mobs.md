@@ -31,4 +31,4 @@
 Feeding, young and shearing are in animals.md.
 
 Gaps: sheep are all white. Speed, panic and paths of mobs are not saved. Spiders have no eyes that
-glow, drop no eyes and never carry riders. Chickens lay no eggs.
+glow, drop no eyes and never carry riders.

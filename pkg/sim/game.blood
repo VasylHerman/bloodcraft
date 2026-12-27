@@ -184,7 +184,7 @@ pub fn Game.hear(g: Game, i: u64, mut out: [u32]) -> u64 {
 
 /// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
 pub fn material(b: u8) -> u32 {
-    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH || core.block.is_wall_torch(b) || core.block.is_ladder(b) || core.block.is_door(b) { return 2 }
+    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH || core.block.is_wall_torch(b) || core.block.is_ladder(b) || core.block.is_door(b) || b == core.block.FENCE || core.block.is_gate(b) { return 2 }
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
     if b == core.block.WOOL { return 5 }

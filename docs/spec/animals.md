@@ -17,7 +17,9 @@ Written before the code, from memory; no page was read.
 | Looked after | once fed, shorn or born here an animal never vanishes, waits while its chunk is not loaded, and leaves room for wild ones | recalled / our own | looked-after animals stay |
 | Most | 64 looked-after animals in a world; then feeding and shearing wild ones does nothing | our own limit | looked-after animals stay |
 | Saving | age, love, bare, looked after | our own | mobs and drops survive a save |
+| Young and grown | the young go to a grown one of their kind that is 3 to 8 blocks away, unless somebody holds food | recalled | the young follow |
+| Eggs | a grown chicken lays one every 7.5 minutes on average | recalled 5 to 10 minutes | chickens lay eggs |
+| Throwing eggs | speed 1.5, 0.03 down a tick; breaks on the first thing; 1 in 8 hatches a young chicken, which counts as looked after | recalled | thrown eggs hatch |
 
-Gaps: a sheep leaves the grass it eats, because grass does not spread here. Young do not follow their parents.
-There are no fences: use blocks and doors. Shears cut nothing but wool. Chickens lay no eggs. No dyes and no
-experience.
+Gaps: a sheep leaves the grass it eats, because grass does not spread here. Shears cut nothing but wool. Eggs do not push what
+they hit and never hatch four at once. No dyes and no experience.

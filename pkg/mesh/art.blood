@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 151
+pub const TILES: u32 = 154
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -172,7 +172,7 @@ pub const FARM_TILES: u32 = 116
 /// Ladder, arrow, bow, bone, a skull's face.
 pub const BOW_TILES: u32 = 134
 /// String, feather, flint, raw and cooked chicken, spider, its face, chicken, its face, beak,
-/// shears, heart.
+/// shears, heart, fence, gate, egg.
 pub const CRITTER_TILES: u32 = 139
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
@@ -185,6 +185,7 @@ pub fn icon(id: u8) -> u32 {
     if id >= core.item.SEEDS && id <= core.item.BREAD { return FARM_TILES + 10 + (id - core.item.SEEDS).to_u32() }
     if core.item.is_armor(id) { return CHEST_TILES + 19 + (id - core.item.ARMOR).to_u32() }
     if id < 64 { return core.block.texture(id, 5) }
+    if id == core.item.EGG { return CRITTER_TILES + 14 }
     if id == core.item.SHEARS { return CRITTER_TILES + 10 }
     if id >= core.item.STRING { return CRITTER_TILES + (id - core.item.STRING).to_u32() }
     if id < core.item.TOOL { return ITEM_TILES + (id - 64).to_u32() }
@@ -333,6 +334,14 @@ priv fn critter_tile(k: u32, x: i32, y: i32) -> u32 {
             if (p > 2 && p < 9) || (q > 2 && q < 9) { return hex(0x8a4a3a, s) }
             if y > 4 && y < 15 && ((x - (4 + (y - 5) * 7 / 9)).abs() < 1 || (x - (11 - (y - 5) * 7 / 9)).abs() < 1 || (x - (5 + (y - 5) * 7 / 9)).abs() < 1) { hex(metal(2), s) } else { 0 }
         }
+        12 => if ((x > 1 && x < 5) || (x > 10 && x < 14)) && y < 15 { hex(0xa87f49, if x == 2 || x == 11 { s - 40 } else { s }) } else if (y > 4 && y < 8) || (y > 10 && y < 14) { hex(0xb08d55, s) } else { 0 },
+        13 => if y > 2 && y < 14 && (x < 2 || x > 13 || (y > 3 && y < 7) || (y > 9 && y < 13) || (x > 5 && x < 10 && y > 3 && y < 13)) { hex(0xb08d55, if y == 4 || y == 10 { s - 40 } else { s }) } else { 0 },
+        14 => {
+            let dx = x * 2 - 15
+            let dy = y * 2 - 14
+            let r = dx * dx * (if dy > 0 { 5 } else { 4 }) / 3 + dy * dy
+            if r < 125 { hex(0xe8d8b8, if dx + dy < -8 { s - 35 } else { s + 20 }) } else { 0 }
+        }
         11 => {
             let dx = (x * 2 - 15).abs()
             if y > 1 && y < 14 && dx <= (if y < 9 { y * 2 - 3 } else if y > 11 { 9 - (y - 12) * 2 } else { 13 }) && !(y > 10 && dx < (y - 10) * 2) { hex(0xe0304a, if dx > 6 && y > 9 { 275 } else { 250 }) } else { 0 }
@@ -419,7 +428,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 38656 {
+pub fn paint(mut out: [u32]) requires out.len() >= 39424 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

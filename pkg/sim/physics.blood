@@ -50,6 +50,21 @@ pub fn door_box(b: u8, x: i32, y: i32, z: i32) -> Box {
     o
 }
 
+/// The parts of a cell filled by a door, ladder, fence or gate, and how many. `tall`: as bodies meet them.
+priv fn shapes(g: world.Grid, b: u8, x: i32, y: i32, z: i32, tall: bool) -> (u64, [Box; 2]) {
+    if core.block.is_door(b) || core.block.is_ladder(b) { return (1, [door_box(b, x, y, z); 2]) }
+    let top = y.to_f64() + (if tall { 1.5 } else { 1.0 })
+    let (fx, fz) = (x.to_f64(), z.to_f64())
+    let wide = Box { lo: [fx, y.to_f64(), fz + 0.375], hi: [fx + 1.0, top, fz + 0.625] }
+    let deep = Box { lo: [fx + 0.375, y.to_f64(), fz], hi: [fx + 0.625, top, fz + 1.0] }
+    if core.block.is_gate(b) { return (1, [if core.block.gate_axis(b) == 0 { wide } else { deep }; 2]) }
+    if !core.block.joins(g.get(x - 1, y, z), 0) { wide.lo[0] = fx + 0.375 }
+    if !core.block.joins(g.get(x + 1, y, z), 0) { wide.hi[0] = fx + 0.625 }
+    if !core.block.joins(g.get(x, y, z - 1), 1) { deep.lo[2] = fz + 0.375 }
+    if !core.block.joins(g.get(x, y, z + 1), 1) { deep.hi[2] = fz + 0.625 }
+    (2, [wide, deep])
+}
+
 priv fn meets(a: Box, b: Box, axis: u64) -> bool { a.lo[axis] < b.hi[axis] - EPS && a.hi[axis] > b.lo[axis] + EPS }
 
 pub fn body_meets(p: Vec3, half: f64, height: f64, b: Box) -> bool {
@@ -60,16 +75,19 @@ pub fn body_meets(p: Vec3, half: f64, height: f64, b: Box) -> bool {
 priv fn in_door(g: world.Grid, p: Vec3, half: f64, height: f64) -> bool {
     for z in cell_of(p.z - half + EPS)..=cell_of(p.z + half - EPS) {
         for x in cell_of(p.x - half + EPS)..=cell_of(p.x + half - EPS) {
-            for y in cell_of(p.y + EPS)..=cell_of(p.y + height - EPS) {
+            // one lower too: fences reach up
+            for y in cell_of(p.y + EPS) - 1..=cell_of(p.y + height - EPS) {
                 let b = g.get(x, y, z)
-                if core.block.is_door(b) && body_meets(p, half, height, door_box(b, x, y, z)) { return true }
+                if !core.block.is_thin(b) { continue }
+                let (n, all) = shapes(g, b, x, y, z, true)
+                for i in 0..n { if body_meets(p, half, height, all[i]) { return true } }
             }
         }
     }
     false
 }
 
-/// Shorten a move of `a` by `d` along `axis` where a door panel is in the way.
+/// Shorten a move of `a` by `d` along `axis` where a door or fence is in the way.
 priv fn clip(g: world.Grid, a: Box, axis: u64, d: f64) -> f64 {
     if d == 0.0 { return d }
     let s = a
@@ -77,14 +95,17 @@ priv fn clip(g: world.Grid, a: Box, axis: u64, d: f64) -> f64 {
     let r = d
     for z in cell_of(s.lo[2] + EPS)..=cell_of(s.hi[2] - EPS) {
         for x in cell_of(s.lo[0] + EPS)..=cell_of(s.hi[0] - EPS) {
-            for y in cell_of(s.lo[1] + EPS)..=cell_of(s.hi[1] - EPS) {
+            for y in cell_of(s.lo[1] + EPS) - 1..=cell_of(s.hi[1] - EPS) {
                 let b = g.get(x, y, z)
-                if !core.block.is_door(b) { continue }
-                let o = door_box(b, x, y, z)
-                if !meets(s, o, 0) || !meets(s, o, 1) || !meets(s, o, 2) { continue }
-                // already inside: free to leave
-                if d > 0.0 && a.hi[axis] <= o.lo[axis] + EPS { r = std.f64.min(r, std.f64.max(o.lo[axis] - a.hi[axis], 0.0)) }
-                if d < 0.0 && a.lo[axis] >= o.hi[axis] - EPS { r = std.f64.max(r, std.f64.min(o.hi[axis] - a.lo[axis], 0.0)) }
+                if !core.block.is_thin(b) { continue }
+                let (n, all) = shapes(g, b, x, y, z, true)
+                for i in 0..n {
+                    let o = all[i]
+                    if !meets(s, o, 0) || !meets(s, o, 1) || !meets(s, o, 2) { continue }
+                    // already inside: free to leave
+                    if d > 0.0 && a.hi[axis] <= o.lo[axis] + EPS { r = std.f64.min(r, std.f64.max(o.lo[axis] - a.hi[axis], 0.0)) }
+                    if d < 0.0 && a.lo[axis] >= o.hi[axis] - EPS { r = std.f64.max(r, std.f64.min(o.hi[axis] - a.lo[axis], 0.0)) }
+                }
             }
         }
     }
@@ -228,8 +249,15 @@ pub fn cast(g: world.Grid, o: Vec3, d: Vec3, reach: f64, stops: u8 -> bool) -> O
         if b == core.block.VOID { return .None }
         if b == core.block.AIR || !stops(b) {
             // passes
-        } else if core.block.is_door(b) || core.block.is_ladder(b) {
-            if ray_enters(o, d, door_box(b, x, y, z), reach) is .Some(e) { return .Some(Hit { x, y, z, face: e.1, dist: e.0 }) }
+        } else if core.block.is_thin(b) || core.block.is_ladder(b) || core.block.is_gate(b) {
+            let (n, all) = shapes(g, b, x, y, z, false)
+            let best: Option<Hit> = .None
+            for i in 0..n {
+                let .Some(e) = ray_enters(o, d, all[i], reach) else { continue }
+                if best is .Some(h) && h.dist <= e.0 { continue }
+                best = .Some(Hit { x, y, z, face: e.1, dist: e.0 })
+            }
+            if best is .Some(_) { return best }
         } else { return .Some(Hit { x, y, z, face, dist: t }) }
         if tx < ty && tx < tz {
             t = tx
