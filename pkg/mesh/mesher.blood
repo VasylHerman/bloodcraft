@@ -118,7 +118,7 @@ priv fn cubes(blocks: [u8], light: [u8], mut solid: [u32], mut n: Counts) {
                     let i = 343 + s * ds + u * du + v * dv
                     let b = blocks[at(i)]
                     let fl = core.block.flags(b)
-                    if b == core.block.AIR || fl & (core.block.FLUID | core.block.CROSS) != 0 || b == core.block.TORCH { continue }
+                    if b == core.block.AIR || fl & (core.block.FLUID | core.block.CROSS) != 0 || b == core.block.TORCH || core.block.is_bed(b) { continue }
                     let f = i + dn
                     if !visible(b, blocks[at(f)]) { continue }
                     let tex = core.block.texture(b, face)
@@ -275,6 +275,22 @@ priv fn torch(l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, ca
     }
 }
 
+/// A full-width box 9 high.
+priv fn bed(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
+    let c = flat_light(l)
+    for face in [0u32, 1, 3, 4, 5] {
+        let p = match face {
+            0 => rect(0, x, y, z, y + 9, z + 16),
+            1 => rect(1, x + 16, y, z, y + 9, z + 16),
+            3 => rect(3, y + 9, x, z, x + 16, z + 16),
+            4 => rect(4, z, x, y, x + 16, y + 9),
+            _ => rect(5, z + 16, x, y, x + 16, y + 9),
+        }
+        let q = slot(mut n, true, cap)
+        emit(mut solid, q, face, core.block.texture(b, face), p, [c, c, c, c])
+    }
+}
+
 /// Mesh one padded section. Blocks and light are `(z * 18 + x) * 18 + y`.
 pub fn section(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32]) -> Counts
     requires blocks.len() == PAD_CELLS && light.len() == PAD_CELLS
@@ -295,6 +311,8 @@ pub fn section(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32]) ->
                     fluid(blocks, light, i, px, py, pz, mut water, mut n)
                 } else if b == core.block.TORCH {
                     torch(light[at(i)], px, py, pz, mut solid, mut n, cap)
+                } else if core.block.is_bed(b) {
+                    bed(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.flags(b) & core.block.CROSS != 0 {
                     cross(core.block.texture(b, 0), light[at(i)], px, py, pz, mut solid, mut n, cap)
                 }

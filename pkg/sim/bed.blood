@@ -1,0 +1,94 @@
+/// Beds: placing, sleeping and respawning.
+namespace sim
+
+const SLEEP_TICKS: u32 = 100
+const DIRS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+
+pub fn Game.place_bed(mut g: Game, x: i32, y: i32, z: i32) -> bool {
+    let d = facing(g.yaw, 0.0)
+    let dir: u64 = if d.x.abs() > d.z.abs() { if d.x < 0.0 { 0 } else { 1 } } else if d.z < 0.0 { 2 } else { 3 }
+    let (dx, dz) = DIRS[dir]
+    let foot = core.block.BED + dir.to_u8() * 2
+    if !core.block.is_replaceable(g.grid.get(x + dx, y, z + dz)) { return false }
+    if !supported(g.grid, foot, x, y, z) || !supported(g.grid, foot, x + dx, y, z + dz) { return false }
+    if !g.set_block(x, y, z, foot) || !g.set_block(x + dx, y, z + dz, foot + 1) { return false }
+    g.sound(SND_PLACE, 2, g.body.pos)
+    true
+}
+
+pub fn Game.remove_other_half(mut g: Game, x: i32, y: i32, z: i32, b: u8) {
+    let (dx, dz) = DIRS[((b - core.block.BED) / 2).to_u64()]
+    let head = (b - core.block.BED) & 1 == 1
+    let ox = if head { x - dx } else { x + dx }
+    let oz = if head { z - dz } else { z + dz }
+    let other = if head { b - 1 } else { b + 1 }
+    if g.grid.get(ox, y, oz) == other { let _ = g.set_block(ox, y, oz, core.block.AIR) }
+}
+
+pub fn Game.lie_down(mut g: Game, c: Cell) {
+    g.bed = .Some(c)
+    let t = g.time % DAY
+    if t < 12542 || t > 23459 {
+        g.sound(NOTICE, NOTE_DAY, g.body.pos)
+        return
+    }
+    for m in g.mobs {
+        let p = m.body.pos
+        if m.kind == ZOMBIE && m.dying == 0 && (p.x - g.body.pos.x).abs() < 8.0 && (p.z - g.body.pos.z).abs() < 8.0 && (p.y - g.body.pos.y).abs() < 5.0 {
+            g.sound(NOTICE, NOTE_DANGER, g.body.pos)
+            return
+        }
+    }
+    g.sleep = 1
+}
+
+/// One tick asleep: input only wakes the player.
+pub fn Game.doze(mut g: Game) {
+    if g.pressed & (JUMP | SNEAK) != 0 || g.dead {
+        g.sleep = 0
+        return
+    }
+    g.buttons = 0
+    g.pressed = 0
+    g.sleep += 1
+    if g.sleep <= SLEEP_TICKS { return }
+    g.sleep = 0
+    g.time = (g.time / DAY + 1) * DAY
+}
+
+/// Nearest free cell round a bed, or the bed itself.
+priv fn beside(g: world.Grid, c: Cell) -> Cell {
+    for r in 1..=2i32 {
+        for dy in [0i32, 1, -1] {
+            for dz in -r..=r {
+                for dx in -r..=r {
+                    let b = g.get(c.x + dx, c.y + dy, c.z + dz)
+                    if core.block.is_bed(b) || core.block.is_water(b) || !standable(g, c.x + dx, c.y + dy, c.z + dz) { continue }
+                    return Cell { x: c.x + dx, y: c.y + dy, z: c.z + dz }
+                }
+            }
+        }
+    }
+    c
+}
+
+/// Stand up beside the bed when landing on its column. False if the bed is gone and the player was
+/// sent on to the world spawn.
+pub fn Game.wake_at_bed(mut g: Game) -> bool {
+    let .Some(c) = g.bed else { return true }
+    if cell_of(g.body.pos.x) != c.x || cell_of(g.body.pos.z) != c.z { return true }
+    if !core.block.is_bed(g.grid.get(c.x, c.y, c.z)) {
+        g.bed = .None
+        g.body.pos = Vec3 { x: g.spawn.x, y: 100.0, z: g.spawn.z }
+        g.prev = g.body.pos
+        g.sound(NOTICE, NOTE_NO_BED, g.body.pos)
+        return false
+    }
+    let at = beside(g.grid, c)
+    g.body.pos = Vec3 { x: at.x.to_f64() + 0.5, y: at.y.to_f64(), z: at.z.to_f64() + 0.5 }
+    g.body.vel = Vec3 {}
+    g.prev = g.body.pos
+    g.fall = 0.0
+    g.landing = false
+    true
+}

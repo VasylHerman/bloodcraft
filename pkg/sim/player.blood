@@ -152,6 +152,7 @@ priv fn touches_cactus(g: world.Grid, p: Vec3) -> bool {
 pub fn Game.hurt(mut g: Game, amount: f64, from: Option<Vec3>) {
     if g.immune > 0 || g.dead || amount <= 0.0 { return }
     g.immune = 10
+    g.sleep = 0
     g.health = std.f64.max(g.health - amount, 0.0)
     g.tire(0.1)
     g.sound(SND_HURT, 0, g.body.pos)
@@ -177,7 +178,8 @@ pub fn knock(v: Vec3, from: Vec3, at: Vec3, ground: bool) -> Vec3 {
 pub fn Game.respawn(mut g: Game) {
     if !g.dead { return }
     g.dead = false
-    g.body = Body { pos: Vec3 { x: g.spawn.x, y: 100.0, z: g.spawn.z }, half: HALF, height: TALL }
+    let at = if g.bed is .Some(c) { Vec3 { x: c.x.to_f64() + 0.5, y: 100.0, z: c.z.to_f64() + 0.5 } } else { Vec3 { x: g.spawn.x, y: 100.0, z: g.spawn.z } }
+    g.body = Body { pos: at, half: HALF, height: TALL }
     g.landing = true
     g.prev = g.body.pos
     g.health = 20.0
@@ -204,6 +206,7 @@ pub fn harvests(b: u8, item: u8) -> bool {
 
 /// What a block leaves behind; 0 for nothing.
 pub fn yields(b: u8, roll: u32) -> u8 {
+    if core.block.is_bed(b) { return core.block.BED }
     match b {
         1 => core.block.COBBLE,
         2 | 32 => core.block.DIRT,
@@ -237,6 +240,7 @@ pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
             g.drop_chest(i)
         }
     }
+    if core.block.is_bed(b) { g.remove_other_half(x, y, z, b) }
     if !harvests(b, item) { return }
     let id = yields(b, g.rng.next())
     if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: 1 }) }
@@ -347,6 +351,10 @@ priv fn Game.use_item(mut g: Game) {
                 g.open_screen(TABLE)
                 return
             }
+            if core.block.is_bed(b) {
+                g.lie_down(Cell { x: h.x, y: h.y, z: h.z })
+                return
+            }
             if b == core.block.CHEST {
                 let _ = g.open_chest_at(h.x, h.y, h.z)
                 return
@@ -399,6 +407,7 @@ priv fn Game.place(mut g: Game, h: Hit, over: u8, id: u8) -> bool {
         }
     }
     if y < 0 || y >= world.H || !core.block.is_replaceable(g.grid.get(x, y, z)) { return false }
+    if id == core.block.BED { return g.place_bed(x, y, z) }
     if core.block.needs_support(id) && !supported(g.grid, id, x, y, z) { return false }
     if core.block.is_solid(id) {
         let c = Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 }

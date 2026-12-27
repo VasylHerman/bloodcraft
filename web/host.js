@@ -8,7 +8,7 @@ import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
-const TICK = 50, HUD = 96, BOXES = 512, SAVE = 40960, ENCODED = 34825
+const TICK = 50, HUD = 100, BOXES = 512, SAVE = 40960, ENCODED = 34825
 const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6 }
 try { Object.assign(settings, JSON.parse(localStorage.getItem('bloodcraft') ?? '{}')) } catch { /* unreadable settings */ }
 const radius = Math.max(3, Math.min(12, Math.round(Number(q.get('rd') ?? settings.radius)) || 8))
@@ -141,7 +141,7 @@ async function play(seed) {
           const ms = performance.now() - t; keep(perf.ticks, ms); perf.tickMax = Math.max(perf.tickMax, ms)
         }
         const n = e.bc_events(h, events, 256)
-        for (const x of w.view('u32', events, n)) audio.play(x)
+        for (const x of w.view('u32', events, n)) (x & 255) === 13 ? ui.notice(x >> 8 & 255) : audio.play(x)
         if (s.buttons & 384) stream.meshNow(4)
       }
       stream.pump(4)

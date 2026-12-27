@@ -25,6 +25,11 @@ pub const SND_PICKUP: u32 = 9
 pub const SND_SPLASH: u32 = 10
 pub const SND_HIT: u32 = 11
 pub const SND_SNAP: u32 = 12
+/// Not a sound: a message for the HUD, see `NOTE_*`.
+pub const NOTICE: u32 = 13
+pub const NOTE_DAY: u32 = 1
+pub const NOTE_DANGER: u32 = 2
+pub const NOTE_NO_BED: u32 = 3
 
 pub const DAY: u64 = 24000
 
@@ -48,6 +53,10 @@ pub struct Game {
     /// Buttons pressed since the last tick, so quick clicks are not lost.
     pub pressed: u32 = 0
     pub spawn: Vec3
+    /// Last bed used.
+    pub bed: Option<Cell> = .None
+    /// Ticks asleep, 0 when awake.
+    pub sleep: u32 = 0
     /// Waiting for terrain before standing the player on it.
     pub landing: bool = true
 
@@ -152,7 +161,7 @@ pub fn Game.sound(mut g: Game, kind: u32, arg: u32, at: Vec3) {
 
 /// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
 pub fn material(b: u8) -> u32 {
-    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || b == core.block.TORCH { return 2 }
+    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH { return 2 }
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
     if core.block.is_opaque(b) && b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS { return 0 }
@@ -164,8 +173,12 @@ pub fn Game.tick(mut g: Game) {
     let cx = g.cx()
     let cz = g.cz()
     if !g.grid.is_loaded(cx, cz) { return }
-    if g.landing { g.land() }
+    if g.landing {
+        g.land()
+        if g.landing { return }
+    }
     g.time += 1
+    if g.sleep > 0 { g.doze() }
     g.run_updates()
     g.prev = g.body.pos
     if !g.dead { g.tick_player() }
@@ -177,6 +190,8 @@ pub fn Game.tick(mut g: Game) {
 
 /// Stand the player on the ground at the current column.
 priv fn Game.land(mut g: Game) {
+    if !g.wake_at_bed() { return }
+    if !g.landing { return }
     let x = cell_of(g.body.pos.x)
     let z = cell_of(g.body.pos.z)
     let y = world.H - 1

@@ -29,13 +29,13 @@ pub fn Game.view(g: Game, t: f64, mut out: [f64]) requires out.len() >= 12 {
     out[11] = g.yaw
 }
 
-pub const HUD_WORDS: u64 = 96
+pub const HUD_WORDS: u64 = 100
 
 priv fn pack(s: core.item.Stack) -> u32 { s.id.to_u32() | (s.n.to_u32() << 8) | (s.dmg.to_u32() << 16) }
 priv fn milli(a: f64) -> u32 { (std.f64.clamp(a, 0.0, 1.0) * 1000.0).to_u32() }
 
 /// Words: health, hunger, air, selected, screen, dead, held, burn, cook, dig, has target, target xyz,
-/// eating, charge, then 76 slots from word 16, then mob, drop and queued update counts and the time.
+/// eating, charge, then 76 slots from word 16, then mob, drop and queued update counts, the time and ticks asleep.
 pub fn Game.hud(g: Game, mut out: [u32]) requires out.len() >= HUD_WORDS {
     out[0] = g.health.ceil().to_u32()
     out[1] = g.hunger
@@ -68,6 +68,7 @@ pub fn Game.hud(g: Game, mut out: [u32]) requires out.len() >= HUD_WORDS {
     out[93] = g.drops.len().to_u32()
     out[94] = g.updates.list.len().to_u32()
     out[95] = g.time.to_u32()
+    out[96] = g.sleep
 }
 
 @derive(Copy)

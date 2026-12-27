@@ -61,7 +61,7 @@ pub fn Game.touch(mut g: Game, x: i32, y: i32, z: i32) {
 pub fn supported(g: world.Grid, b: u8, x: i32, y: i32, z: i32) -> bool {
     let under = g.get(x, y - 1, z)
     if b == core.block.CACTUS { return under == core.block.CACTUS || under == core.block.SAND }
-    if b == core.block.TORCH { return core.block.is_solid(under) }
+    if b == core.block.TORCH || core.block.is_bed(b) { return core.block.is_solid(under) }
     under == core.block.GRASS || under == core.block.DIRT || under == core.block.SNOW_GRASS
 }
 

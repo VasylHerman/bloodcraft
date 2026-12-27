@@ -1,8 +1,8 @@
 /// Player save: a flat list of words. Chunks are saved separately by `world.encode`.
 namespace sim
 
-/// 2 adds chests after the furnaces.
-const SAVE_VERSION: u32 = 2
+/// 2 adds chests after the furnaces, 3 the bed after those.
+const SAVE_VERSION: u32 = 3
 const STACKS: u64 = 45
 const FIXED: u64 = 65
 const FURNACE_WORDS: u64 = 9
@@ -64,7 +64,11 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
         for k in 0..27u64 { out[at + 3 + k] = pack(c.slots[k]) }
         at += CHEST_WORDS
     }
-    at
+    let c = if g.bed is .Some(b) { b } else { Cell { x: 0, y: -1, z: 0 } }
+    out[at] = c.x.to_u32()
+    out[at + 1] = c.y.to_u32()
+    out[at + 2] = c.z.to_u32()
+    at + 3
 }
 
 /// Restore a save made with the same seed. Returns false, changing nothing, if it is malformed.
@@ -79,7 +83,10 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
         boxes = d[end].to_u64()
         end += 1
     }
-    if boxes > MAX_CHESTS || d.len() != end + boxes * CHEST_WORDS { return false }
+    if boxes > MAX_CHESTS { return false }
+    let after = end + boxes * CHEST_WORDS
+    let rest: u64 = if d[0] >= 3 { 3 } else { 0 }
+    if d.len() != after + rest { return false }
     let pos = Vec3 { x: get_f64(d, 4), y: get_f64(d, 6), z: get_f64(d, 8) }
     let health = get_f64(d, 10)
     let saturation = get_f64(d, 12)
@@ -97,6 +104,9 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     g.landing = d[16] & 2 != 0
     for i in 0..STACKS { g.slots[i] = unpack(d[19 + i]) }
     g.held = unpack(d[19 + STACKS])
+    g.sleep = 0
+    g.bed = .None
+    if rest > 0 && d[after + 1].to_i32() >= 0 { g.bed = .Some(Cell { x: d[after].to_i32(), y: d[after + 1].to_i32(), z: d[after + 2].to_i32() }) }
     // items left in the grid or the hand go back
     g.close_screen()
     g.chests.clear()

@@ -32,7 +32,9 @@ pub const CACTUS: u8 = 33
 pub const SANDSTONE: u8 = 34
 pub const CHEST: u8 = 35
 pub const SAPLING: u8 = 36
-pub const COUNT: u8 = 37
+/// `BED + 2 * dir + part`: dir is -x +x -z +z from foot to head, part 1 is the head.
+pub const BED: u8 = 37
+pub const COUNT: u8 = 45
 /// Fills unloaded chunks: solid and opaque, never meshed.
 pub const VOID: u8 = 255
 
@@ -51,7 +53,7 @@ priv fn flags_of(b: u64) -> u8 {
     if b >= 16 && b <= 24 { return FLUID | REPLACEABLE | FILTER }
     if b == LEAVES.to_u64() { return SOLID | CUTOUT | FILTER }
     if b == GLASS.to_u64() || b == CACTUS.to_u64() { return SOLID | CUTOUT }
-    if b == TORCH.to_u64() { return CUTOUT }
+    if b == TORCH.to_u64() || (b >= 37 && b < 45) { return CUTOUT }
     if b == TALL_GRASS.to_u64() { return CUTOUT | CROSS | REPLACEABLE }
     if b == SAPLING.to_u64() || b == FLOWER_RED.to_u64() || b == FLOWER_YELLOW.to_u64() { return CUTOUT | CROSS }
     OPAQUE | SOLID
@@ -76,18 +78,21 @@ pub fn is_water(b: u8) -> bool { flags(b) & FLUID != 0 }
 @inline(always)
 pub fn is_replaceable(b: u8) -> bool { flags(b) & REPLACEABLE != 0 }
 
+pub fn is_bed(b: u8) -> bool { b >= BED && b < BED + 8 }
+
 pub fn emission(b: u8) -> u32 {
     if b == TORCH { 14 } else if b == FURNACE_LIT { 13 } else { 0 }
 }
 
 /// Needs a solid block below, or breaks.
-pub fn needs_support(b: u8) -> bool { b == TORCH || b == TALL_GRASS || b == FLOWER_RED || b == FLOWER_YELLOW || b == CACTUS || b == SAPLING }
+pub fn needs_support(b: u8) -> bool { b == TORCH || b == TALL_GRASS || b == FLOWER_RED || b == FLOWER_YELLOW || b == CACTUS || b == SAPLING || is_bed(b) }
 pub fn falls(b: u8) -> bool { b == SAND || b == GRAVEL }
 
 /// Texture layer for a face: 0..=5 is -x +x -y +y -z +z.
 pub fn texture(b: u8, face: u32) -> u32 {
     let top = face == 3
     let bottom = face == 2
+    if is_bed(b) { return if bottom { 5 } else if top { 75 + ((b - BED) & 1 ^ 1).to_u32() } else { 77 } }
     match b {
         1 => 0,
         2 => if top { 1 } else if bottom { 3 } else { 2 },
@@ -132,6 +137,7 @@ pub const SWORD: u8 = 3
 pub struct Mining { pub hardness: f64, pub tool: u8, pub level: u8 }
 
 pub fn mining(b: u8) -> Mining {
+    if is_bed(b) { return Mining { hardness: 0.2, tool: NO_TOOL, level: 0 } }
     match b {
         1 => Mining { hardness: 1.5, tool: PICKAXE, level: 1 },
         2 | 32 => Mining { hardness: 0.6, tool: SHOVEL, level: 0 },

@@ -495,10 +495,10 @@ test "version 1 saves still load" {
     g.furnaces.push(Furnace { x: -5, y: 11, z: 9, burn: 44 })
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    // version 1 had no chest count
+    // version 1 had no chest count and no bed
     w[0] = 1
     let h = Game.new(1, 2)
-    assert h.load(w.view_of()[0..n - 1])
+    assert h.load(w.view_of()[0..n - 4])
     assert h.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
 
@@ -601,4 +601,74 @@ test "growth and decay go on after loading" {
     assert g.updates.list.len() == 2
     run(mut g, 100)
     assert g.grid.get(36, 11, 36) == core.block.AIR && g.grid.get(40, 11, 40) == core.block.SAPLING
+}
+
+test "beds are placed whole and removed whole" {
+    let g = arena()
+    let p = core.block.PLANKS
+    assert craft(grid_of([[0, 0, 0], [p, p, p], [p, p, p]])).id == core.block.BED
+    for k in 0..4u64 {
+        g.yaw = k.to_f64() * std.f64.PI / 2.0
+        assert g.place_bed(20, 11, 20)
+        let (dx, dz) = DIRS[[2u64, 0, 3, 1][k]]
+        assert core.block.is_bed(g.grid.get(20 + dx, 11, 20 + dz))
+        g.drops.clear()
+        if k % 2 == 0 { g.pop_block(20, 11, 20, 0) } else { g.pop_block(20 + dx, 11, 20 + dz, 0) }
+        assert g.grid.get(20, 11, 20) == core.block.AIR && g.grid.get(20 + dx, 11, 20 + dz) == core.block.AIR
+        assert g.drops.len() == 1 && g.drops[0].s.id == core.block.BED
+    }
+    put_block(mut g, 20, 11, 19, core.block.STONE)
+    g.yaw = 0.0
+    assert !g.place_bed(20, 11, 20) && g.grid.get(20, 11, 20) == core.block.AIR
+}
+
+test "sleeping skips the night" {
+    let g = arena()
+    assert g.place_bed(24, 11, 22)
+    let c = Cell { x: 24, y: 11, z: 22 }
+    g.lie_down(c)
+    assert g.sleep == 0 && g.bed is .Some(_)
+    g.time = 18000
+    g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 29.5, y: 11.0, z: 24.5 }))
+    g.lie_down(c)
+    assert g.sleep == 0
+    g.mobs.clear()
+    g.lie_down(c)
+    run(mut g, 50)
+    assert g.sleep > 0
+    g.pressed = JUMP
+    g.tick()
+    assert g.sleep == 0
+    g.mobs.clear()
+    g.lie_down(c)
+    let n: u32 = 0
+    while g.sleep > 0 && n < 200 {
+        g.mobs.clear()
+        g.tick()
+        n += 1
+    }
+    assert g.time >= DAY && g.time < DAY + 5 && darkness(g.time) == 0.0
+}
+
+test "respawning at a bed, or at the spawn when it is gone" {
+    let g = arena()
+    let home = g.spawn
+    assert g.place_bed(40, 11, 40)
+    // a roof, so landing from the sky would be wrong
+    for z in 35..46i32 { for x in 35..46i32 { put_block(mut g, x, 14, z, core.block.STONE) } }
+    g.lie_down(Cell { x: 40, y: 11, z: 40 })
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    let h = Game.new(1, 2)
+    assert h.load(w.view_of()[0..n]) && h.bed == g.bed
+    g.hurt(100.0, .None)
+    g.respawn()
+    run(mut g, 5)
+    assert g.body.pos.y == 11.0 && (g.body.pos.x - 40.5).abs() < 3.0 && (g.body.pos.z - 40.5).abs() < 3.0
+    g.pop_block(40, 11, 40, 0)
+    g.immune = 0
+    g.hurt(100.0, .None)
+    g.respawn()
+    g.tick()
+    assert g.bed is .None && g.body.pos.x == home.x && g.body.pos.z == home.z
 }
