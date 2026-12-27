@@ -1,0 +1,34 @@
+// A world as a file: gzip over JSON, see docs/spec/files.md.
+import { open, CHUNK } from './wasm.js'
+const FORMAT = 'bloodcraft-world', SAVE = 49152, bad = () => Error('This is not a BloodCraft world file, or it is damaged.')
+const through = (blob, s) => new Response(blob.stream().pipeThrough(s))
+const toText = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s) }
+const toBytes = (t) => Uint8Array.from(atob(t), c => c.charCodeAt(0))
+
+export async function pack({ seed, saved, player, chunks }) {
+  const { words, yaw, pitch, selected } = player
+  const text = JSON.stringify({ format: FORMAT, version: 1, seed, saved, player: { words: [...words], yaw, pitch, selected }, chunks: chunks.map(([cx, cz, b]) => [cx, cz, toText(b)]) })
+  return through(new Blob([text]), new CompressionStream('gzip')).blob()
+}
+
+export async function unpack(file, module) {
+  let m
+  try {
+    m = JSON.parse(await through(file, new DecompressionStream('gzip')).text())
+    m.player.words = Uint32Array.from(m.player.words)
+    m.chunks = m.chunks.map(([cx, cz, t]) => [cx, cz, toBytes(t)])
+  } catch { throw bad() }
+  const { format, version, seed, saved, player: { words, yaw, pitch, selected }, chunks } = m
+  if (format === FORMAT && version > 1) throw Error('This file comes from a newer BloodCraft.')
+  const numbers = [yaw, pitch, saved].every(Number.isFinite) && [selected, ...chunks.flatMap(c => [c[0], c[1]])].every(Number.isInteger)
+  if (format !== FORMAT || version !== 1 || seed !== seed >>> 0 || !numbers || selected < 0 || selected > 8 || words.length > SAVE) throw bad()
+  const w = open(module), h = w.e.bc_init(seed, 3), data = w.alloc(SAVE * 4), cells = w.alloc(CHUNK)
+  w.view('u32', data, words.length).set(words)
+  if (!w.e.bc_load(h, data, words.length)) throw bad()
+  for (const [, , b] of chunks) {
+    if (b.length > SAVE * 4) throw bad()
+    w.view('u8', data, b.length).set(b)
+    if (!w.e.bc_decode(data, b.length, cells, CHUNK)) throw bad()
+  }
+  return { seed, saved, player: { words, yaw, pitch, selected }, chunks }
+}

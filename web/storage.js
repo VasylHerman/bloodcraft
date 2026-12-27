@@ -17,7 +17,21 @@ export async function openStorage() {
     for (const [k, v] of batch) if (pending.get(k) === v) pending.delete(k)
     return batch.length
   }
+  const mine = (seed) => IDBKeyRange.bound(`${seed},`, `${seed},\uffff`)
   return {
+    // for files, see backup.js
+    async dump(seed) {
+      const t = db.transaction(['worlds', 'chunks']), c = t.objectStore('chunks')
+      const [world, keys, values] = await Promise.all([done(t.objectStore('worlds').get(seed)), done(c.getAllKeys(mine(seed))), done(c.getAll(mine(seed)))])
+      return { ...world, chunks: keys.map((k, i) => [...k.split(',').slice(1).map(Number), values[i]]) }
+    },
+    async restore({ seed, player, saved, chunks }) {
+      const t = db.transaction(['worlds', 'chunks'], 'readwrite', { durability: 'strict' }), c = t.objectStore('chunks')
+      c.delete(mine(seed))
+      for (const [cx, cz, b] of chunks) c.put(b, `${seed},${cx},${cz}`)
+      t.objectStore('worlds').put({ seed, player, saved })
+      await new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error ?? Error('the world could not be stored')) })
+    },
     worlds: () => done(db.transaction('worlds').objectStore('worlds').getAll()),
     player: async (seed) => (await done(db.transaction('worlds').objectStore('worlds').get(seed)))?.player ?? null,
     chunk: async (seed, cx, cz) => { const k = `${seed},${cx},${cz}`; return pending.get(k) ?? await done(db.transaction('chunks').objectStore('chunks').get(k)) ?? null },

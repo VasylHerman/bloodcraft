@@ -7,6 +7,7 @@ import { createAudio } from './audio.js'
 import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 import { createNet } from './net.js'
+import { pack, unpack } from './backup.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
 const TICK = 50, HUD = 104, BOXES = 1024, SAVE = 49152, ENCODED = 34825
@@ -66,7 +67,26 @@ else {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = `Shared world ${w.seed} · ${new Date(w.at).toLocaleString()}`; b.onclick = () => { location.hash = `w=${w.world}` }; $('worlds').append(b)
   }
   for (const w of (await store?.worlds() ?? []).sort((a, b) => b.saved - a.saved)) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = `World ${w.seed} · ${new Date(w.saved).toLocaleString()}`; b.onclick = () => go(w.seed); $('worlds').append(b)
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = `World ${w.seed} · ${new Date(w.saved).toLocaleString()}`; b.onclick = () => go(w.seed)
+    const f = document.createElement('button'); f.type = 'button'; f.textContent = 'Save to file'; f.dataset.file = w.seed
+    f.onclick = async () => {
+      try {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(await pack(await store.dump(w.seed))); a.download = `bloodcraft-${w.seed}.world`; a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+      } catch (err) { $('saved').textContent = `The file could not be made: ${err.message}` }
+    }
+    const row = document.createElement('div'); row.className = 'row'; row.append(b, f); $('worlds').append(row)
+  }
+  $('import').hidden = !store
+  $('import').onclick = () => $('file').click()
+  $('file').onchange = async () => {
+    const [file] = $('file').files; $('file').value = ''
+    if (!file) return
+    try {
+      const m = await unpack(file, await WebAssembly.compileStreaming(fetch('game.wasm'))), was = (await store.worlds()).find(w => w.seed === m.seed), at = (t) => new Date(t).toLocaleString()
+      if (was && !confirm(`World ${m.seed} is already here, saved ${at(was.saved)}. Replace it with the file, saved ${at(m.saved)}?`)) return
+      await store.restore(m); go(m.seed)
+    } catch (err) { $('saved').textContent = err.message }
   }
   document.body.dataset.menu = '1'
 }
