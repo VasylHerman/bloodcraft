@@ -127,6 +127,7 @@ export function createRenderer(canvas, tiles, tileCount) {
   const skyVao = gl.createVertexArray()
 
   const sections = new Map(), stats = { draws: 0, quads: 0 }
+  let seenFrom = [0, 0, 0], camera = new Float32Array(16)
 
   function setSection(key, cx, sy, cz, m) {
     let s = sections.get(key)
@@ -161,6 +162,7 @@ export function createRenderer(canvas, tiles, tileCount) {
     const r = [cy, 0, -sy], f = [-sy * cp, sp, -cy * cp], u = [sy * sp, cp, cy * sp]
     const a = (far + near) / (near - far), b = 2 * far * near / (near - far)
     const vp = new Float32Array([r[0] / tx, u[0] / ty, -a * f[0], f[0], r[1] / tx, u[1] / ty, -a * f[1], f[1], r[2] / tx, u[2] / ty, -a * f[2], f[2], 0, 0, b, 0])
+    seenFrom = v.eye; camera = vp
     const common = (p) => {
       gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.u_vp, false, vp)
       gl.uniform1f(p.u.u_dark, v.dark); gl.uniform1f(p.u.u_fog, v.far); gl.uniform1f(p.u.u_time, v.time); gl.uniform3fv(p.u.u_sky, v.sky)
@@ -212,5 +214,10 @@ export function createRenderer(canvas, tiles, tileCount) {
     pass(seen.reverse(), s => s.fluid, s => s.opaque + s.cutout)
     gl.bindVertexArray(null)
   }
-  return { gl, sections, stats, setSection, resize, draw }
+  // Where a point was last drawn: fractions of the width and height, and the distance. Null behind the eye.
+  function project(x, y, z) {
+    const m = camera, a = x - seenFrom[0], b = y - seenFrom[1], c = z - seenFrom[2], w = m[3] * a + m[7] * b + m[11] * c
+    return w < 0.1 ? null : [0.5 + (m[0] * a + m[4] * b + m[8] * c) / w / 2, 0.5 - (m[1] * a + m[5] * b + m[9] * c) / w / 2, w]
+  }
+  return { gl, sections, project, stats, setSection, resize, draw }
 }

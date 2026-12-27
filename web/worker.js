@@ -18,7 +18,7 @@ onmessage = ({ data: m }) => {
       }
       if (!ok) w.e.bc_generate(m.seed, m.cx, m.cz, cells, CHUNK)
       const out = w.view('u8', cells, CHUNK).slice()
-      postMessage({ type: 'chunk', cx: m.cx, cz: m.cz, cells: out, saved: ok, corrupt: !!m.saved && !ok, ms: performance.now() - t }, [out.buffer])
+      postMessage({ type: 'chunk', cx: m.cx, cz: m.cz, cells: out, saved: ok, epoch: m.epoch, corrupt: !!m.saved && !ok, ms: performance.now() - t }, [out.buffer])
     } else {
       w.view('u8', blocks, PAD).set(m.blocks); w.view('u8', light, PAD).set(m.light)
       w.e.bc_mesh(blocks, PAD, light, PAD, solid, MAX_SOLID * 8, water, MAX_WATER * 8, counts, 3)

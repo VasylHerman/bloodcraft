@@ -8,6 +8,7 @@
 <canvas id="gl"></canvas>
 <div id="water"></div><div id="hurt"></div><div id="sleep"></div>
 <div id="hud" hidden>
+  <div id="names"></div>
   <div id="cross"></div><div id="hand"></div><div id="label"></div><div id="note"></div>
   <div id="stats"><div id="left"><div id="armor" class="pips" hidden></div><div id="health" class="pips"></div></div><div id="right"><div id="air" class="pips" hidden></div><div id="hunger" class="pips"></div></div></div>
   <div id="bar"></div>
@@ -17,12 +18,15 @@
   <div id="acts"><button data-bit="attack">Dig</button><button data-bit="use">Use</button><button data-bit="sneak">Sneak</button><button data-bit="jump">Jump</button></div>
   <div id="tools"><button id="t-bag">Bag</button><button id="t-menu">Menu</button></div>
 </div>
+<div id="line" hidden></div>
 <div id="screen" class="cover" hidden><div id="panel"></div></div>
 <div id="dead" class="cover" hidden><div class="card"><h1>You died</h1><p>Your items are where you fell.</p><button id="respawn">Respawn</button></div></div>
 <div id="menu" class="cover" hidden><div class="card">
   <h1>BloodCraft</h1>
-  <form id="start" hidden><label>World seed <input id="seed" autocomplete="off" placeholder="random"></label><button>Create world</button><div id="worlds"></div></form>
+  <form id="start" hidden><label>World seed <input id="seed" autocomplete="off" placeholder="random"></label><button>Create world</button><button type="button" id="together">Create shared world</button><div id="worlds"></div></form>
+  <form id="join" hidden><label>Your name <input id="name" maxlength="16" autocomplete="off" placeholder="Player"></label><button>Join shared world</button></form>
   <button id="resume" hidden>Play</button>
+  <button id="link" hidden>Copy link for friends</button>
   <button id="full" hidden>Full screen</button>
   <fieldset><legend>Settings</legend>
     <label>View distance <output></output><input type="range" id="s-radius" min="3" max="12"></label>
@@ -33,6 +37,6 @@
   <p class="keys">WASD move · Space jump · Shift sneak · double W or R sprint · mouse left dig/hit, right use/place · E inventory · Q throw · 1–9 or wheel select · Esc menu</p>
   <p id="saved"></p><button id="quit" hidden>Save and leave</button>
 </div></div>
-<div id="error" class="cover" hidden><div class="card"><h1>The game stopped</h1><p id="message"></p><p>Your last save is untouched.</p><button onclick="location.reload()">Load last save</button></div></div>
+<div id="error" class="cover" hidden><div class="card"><h1>The game stopped</h1><p id="message"></p><p id="kept">Your last save is untouched.</p><button id="again" onclick="location.reload()">Load last save</button></div></div>
 <script type="module" src="host.js"></script>
 </html>

@@ -52,3 +52,12 @@ vanish when every player still in the world is more than 72 blocks away.
 | Limits | 4 players a world, 40 connections, 8 per address, 6 open worlds, 500 worlds, 10 new worlds per address an hour, 1 KB a message, 80 messages a second | tests/server.mjs |
 
 There are no database backups.
+
+## Page
+
+| Behaviour | Value | Test |
+|---|---|---|
+| Joining | "Create shared world" makes a link; opening it asks for a name | tests/together.mjs |
+| Names | shown above other players up to 64 blocks away, also through walls | tests/together.mjs |
+| Menu | does not stop a shared world | tests/together.mjs |
+| Server away | says so and keeps trying; single player does not need the server | tests/together.mjs |

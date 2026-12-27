@@ -3,6 +3,8 @@ html,body{margin:0;height:100%;background:#000;color:#eee;font:15px/1.4 system-u
 canvas#gl{width:100%;height:100%;display:block;touch-action:none}
 #water,#hurt,#sleep{position:fixed;inset:0;pointer-events:none;opacity:0}#water{background:rgb(20 60 160/.35)}#hurt{background:#c00}#sleep{background:#05060c}#note{position:absolute;left:0;right:0;top:24%;text-align:center;font-size:18px;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .3s}#note.on{opacity:1}
 #hud{position:fixed;inset:0;pointer-events:none}
+#names div{position:absolute;left:0;top:0;padding:1px 6px;border-radius:4px;background:rgb(0 0 0/.45);font-size:13px;white-space:nowrap}
+#line{position:fixed;left:50%;top:12px;transform:translateX(-50%);padding:6px 14px;border-radius:6px;background:#7a2a2e;z-index:3}
 #cross{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px;mix-blend-mode:difference;background:linear-gradient(#ddd,#ddd) 50%/2px 100% no-repeat,linear-gradient(#ddd,#ddd) 50%/100% 2px no-repeat}
 #bar{position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:2px;padding:3px;background:rgb(0 0 0/.45);border-radius:6px;pointer-events:auto}
 :root{--s:42px}.slot{position:relative;width:var(--s);height:var(--s);border:2px solid rgb(255 255 255/.16);border-radius:4px;background:rgb(0 0 0/.3)}
@@ -26,7 +28,7 @@ canvas#gl{width:100%;height:100%;display:block;touch-action:none}
 .card,#panel{background:#2b2c31;border:1px solid #4a4c55;border-radius:10px;padding:18px;max-width:min(460px,96vw);max-height:96vh;overflow:auto}
 .card{width:100%}h1{margin:0 0 12px;font-size:26px}h2{margin:0 0 10px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
 button{font:inherit;color:#fff;background:#9c2f34;border:0;border-radius:6px;padding:9px 14px;cursor:pointer}button:hover{background:#b83a40}h2 button{padding:4px 10px;background:#4a4c55}
-.card>button,form>button{width:100%;margin:6px 0}input{accent-color:#c9474d}#seed{width:100%;margin-top:4px;padding:8px;font:inherit;background:#1c1d20;color:#fff;border:1px solid #555;border-radius:6px;user-select:text;-webkit-user-select:text}
+.card>button,form>button{width:100%;margin:6px 0}input{accent-color:#c9474d}#seed,#name{width:100%;margin-top:4px;padding:8px;font:inherit;background:#1c1d20;color:#fff;border:1px solid #555;border-radius:6px;user-select:text;-webkit-user-select:text}
 #worlds button{display:block;width:100%;margin:4px 0;background:#4a4c55;text-align:left}
 fieldset{border:1px solid #4a4c55;border-radius:6px;margin:10px 0}fieldset label{display:block;margin:4px 0}fieldset input{width:100%}output{float:right}.keys,#saved{font-size:13px;color:#b8bac4}
 .grid{display:grid;gap:2px;margin-bottom:10px;width:max-content}.w1{grid-template-columns:var(--s)}.w2{grid-template-columns:repeat(2,var(--s))}.w3{grid-template-columns:repeat(3,var(--s))}.w9{grid-template-columns:repeat(9,var(--s))}

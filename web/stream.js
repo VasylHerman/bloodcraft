@@ -9,7 +9,7 @@ export function createStream({ w, h, module, seed, renderer, load, onError }) {
   const solid = w.alloc(MAX_SOLID * QUAD), water = w.alloc(MAX_WATER * QUAD), counts = w.alloc(16)
   const versions = new Map(), arrived = [], meshed = []
   const stats = { genMs: 0, gens: 0, meshMs: 0, meshes: 0, meshMax: 0, insertMs: 0, inserts: 0, insertMax: 0, pending: 0 }
-  let next = 0, inGen = 0, inMesh = 0
+  let next = 0, inGen = 0, inMesh = 0, epoch = 0
   const workers = Array.from({ length: n }, () => {
     const k = new Worker(new URL('worker.js', import.meta.url), { type: 'module' })
     k.onmessage = ({ data: m }) => {
@@ -28,12 +28,14 @@ export function createStream({ w, h, module, seed, renderer, load, onError }) {
 
   function pump(budgetMs) {
     const end = performance.now() + budgetMs
-    while (inGen < n * 3 && e.bc_next_chunk(h, at, 2)) {
-      const [cx, cz] = w.view('i32', at, 2); inGen++
-      load(cx, cz).then(saved => send({ type: 'chunk', seed, cx, cz, saved }), onError)
+    for (let r; inGen < n * 3 && (r = e.bc_next_chunk(h, at, 2));) {
+      const [cx, cz] = w.view('i32', at, 2), mine = epoch; inGen++
+      load(cx, cz, r).then(saved => { if (mine === epoch) send({ type: 'chunk', seed, cx, cz, saved, epoch }) }, onError)
     }
     while (arrived.length && performance.now() < end) {
-      const m = arrived.shift(), t = performance.now(); inGen--
+      const m = arrived.shift(), t = performance.now()
+      if (m.epoch !== epoch) continue
+      inGen--
       if (m.corrupt) console.warn(`saved chunk ${m.cx},${m.cz} was unreadable and was regenerated`)
       w.view('u8', cells, CHUNK).set(m.cells)
       e.bc_put_chunk(h, m.cx, m.cz, cells, CHUNK, m.saved ? 1 : 0)
@@ -72,5 +74,7 @@ export function createStream({ w, h, module, seed, renderer, load, onError }) {
       show(key, { opaque, cutout, fluid, parts: [w.view('u8', solid, opaque * QUAD), w.view('u8', solid + (MAX_SOLID - cutout) * QUAD, cutout * QUAD), w.view('u8', water, fluid * QUAD)] })
     }
   }
-  return { pump, meshNow, stats, close: () => workers.forEach(k => k.terminate()) }
+  // forget what is on its way
+  const reset = () => { epoch++; inGen = 0 }
+  return { pump, meshNow, reset, stats, close: () => workers.forEach(k => k.terminate()) }
 }

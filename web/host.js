@@ -6,10 +6,11 @@ import { createInput } from './input.js'
 import { createAudio } from './audio.js'
 import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
+import { createNet } from './net.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
 const TICK = 50, HUD = 104, BOXES = 512, SAVE = 49152, ENCODED = 34825
-const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6 }
+const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6, name: '' }
 try { Object.assign(settings, JSON.parse(localStorage.getItem('bloodcraft') ?? '{}')) } catch { /* unreadable settings */ }
 const radius = Math.max(3, Math.min(12, Math.round(Number(q.get('rd') ?? settings.radius)) || 8))
 const audio = createAudio(); audio.setVolume(settings.volume)
@@ -29,14 +30,40 @@ for (const k of ['radius', 'fov', 'sensitivity', 'volume']) {
 const store = await openStorage().catch((e) => { console.warn('saves are off:', e.message); return null })
 if (!store) $('saved').textContent = 'This browser blocks storage: the world will not be saved.'
 
-if (q.has('seed')) await play(Number(q.get('seed')) >>> 0).catch(fail)
+// what follows # never leaves the browser
+const link = /^#w=([\w-]{22})$/.exec(location.hash)?.[1]
+const remember = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v) } catch { return null } }
+const seedOf = () => {
+  const t = $('seed').value.trim()
+  let h = 2166136261; for (const c of t) h = Math.imul(h ^ c.codePointAt(0), 16777619)
+  return !t ? crypto.getRandomValues(new Uint32Array(1))[0] : /^\d{1,9}$/.test(t) ? Number(t) : h >>> 0
+}
+addEventListener('hashchange', () => location.reload())
+
+if (link) {
+  $('menu').hidden = $('join').hidden = false; $('name').value = settings.name
+  $('join').onsubmit = (e) => {
+    e.preventDefault(); settings.name = $('name').value.trim(); remember('bloodcraft', JSON.stringify(settings))
+    $('join').hidden = true; $('saved').textContent = 'Joining…'
+    audio.start(); visit(link).catch(fail)
+  }
+  document.body.dataset.menu = '1'
+} else if (q.has('seed')) await play(Number(q.get('seed')) >>> 0).catch(fail)
 else {
   $('menu').hidden = $('start').hidden = false
   const go = (seed) => { location.search = `?seed=${seed}` }
   $('start').onsubmit = (e) => {
-    e.preventDefault(); const t = $('seed').value.trim()
-    let h = 2166136261; for (const c of t) h = Math.imul(h ^ c.codePointAt(0), 16777619)
-    go(!t ? crypto.getRandomValues(new Uint32Array(1))[0] : /^\d{1,9}$/.test(t) ? Number(t) : h >>> 0)
+    e.preventDefault(); go(seedOf())
+  }
+  $('together').onclick = async () => {
+    try {
+      const r = await fetch('api/worlds', { method: 'POST', body: JSON.stringify({ seed: seedOf() }) }), m = await r.json().catch(() => ({}))
+      if (!m.world) throw Error(m.error ?? 'Shared worlds are not available right now.')
+      location.hash = `w=${m.world}`
+    } catch (err) { $('saved').textContent = err instanceof TypeError ? 'Shared worlds are not available right now.' : err.message }
+  }
+  for (const w of shared()) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = `Shared world ${w.seed} · ${new Date(w.at).toLocaleString()}`; b.onclick = () => { location.hash = `w=${w.world}` }; $('worlds').append(b)
   }
   for (const w of (await store?.worlds() ?? []).sort((a, b) => b.saved - a.saved)) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = `World ${w.seed} · ${new Date(w.saved).toLocaleString()}`; b.onclick = () => go(w.seed); $('worlds').append(b)
@@ -44,7 +71,22 @@ else {
   document.body.dataset.menu = '1'
 }
 
-async function play(seed) {
+function shared() { try { return JSON.parse(remember('bloodcraft-shared') ?? '[]') } catch { return [] } }
+
+async function visit(world) {
+  let key = remember('bloodcraft-me')
+  if (!/^[0-9a-f]{32}$/.test(key ?? '')) { key = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); remember('bloodcraft-me', key) }
+  $('kept').textContent = 'The shared world keeps your things.'; $('again').textContent = 'Join again'
+  const net = createNet({
+    url: new URL('api/play', location.href.replace(/^http/, 'ws').split('#')[0]).href, hello: { world, key, name: settings.name },
+    onDown: (why) => { $('line').textContent = why; $('line').hidden = false }, onEnd: (why) => fail(Error(why)),
+  })
+  const seed = await new Promise((ok) => net.peek(ok))
+  remember('bloodcraft-shared', JSON.stringify([{ world, seed, at: Date.now() }, ...shared().filter(x => x.world !== world)].slice(0, 20)))
+  await play(seed, net)
+}
+
+async function play(seed, net) {
   const module = await WebAssembly.compileStreaming(fetch('game.wasm')), w = open(module), e = w.e
   const px = w.alloc(128 * 1024), count = e.bc_paint(px, 128 * 256), itemPtr = w.alloc(512)
   e.bc_items(itemPtr, 128)
@@ -55,14 +97,43 @@ async function play(seed) {
   const saveBuf = w.alloc(SAVE * 4), cellBuf = w.alloc(32768), encBuf = w.alloc(ENCODED), at = w.alloc(8)
 
   let input
-  const player = await store?.player(seed)
+  const player = net ? null : await store?.player(seed)
   if (player) {
     w.view('u32', saveBuf, player.words.length).set(player.words)
     if (!e.bc_load(h, saveBuf, player.words.length)) throw Error('The saved player is unreadable. It was left as it is.')
   }
-  const act = (kind, a, b) => { if (!stopped) try { e.bc_act(h, kind, a, b) } catch (err) { fail(w.trap(err)) } }
+  const act = net ? net.act : (kind, a, b) => { if (!stopped) try { e.bc_act(h, kind, a, b) } catch (err) { fail(w.trap(err)) } }
   const ui = createUi({ tiles, items, act })
-  const stream = createStream({ w, h, module, seed, renderer, load: async (cx, cz) => await store?.chunk(seed, cx, cz) ?? null, onError: fail })
+  const stream = createStream({ w, h, module, seed, renderer, load: async (cx, cz, r) => net ? r === 2 ? net.want(cx, cz) : null : await store?.chunk(seed, cx, cz) ?? null, onError: fail })
+
+  let names = [], seq = 0
+  if (net) {
+    const words = w.alloc(32768 * 4)
+    net.start({
+      welcome(m) {
+        const p = w.alloc(m.changed.length * 4 + 4)
+        try { w.view('i32', p, m.changed.length).set(m.changed); e.bc_visit(h, p, m.changed.length) } catch (err) { return fail(w.trap(err)) }
+        seq = 0; stream.reset(); $('line').hidden = true
+      },
+      state(d) {
+        if (stopped) return
+        try { w.view('u32', words, d.length).set(d); if (!e.bc_apply(h, words, d.length)) throw Error('The server sent something unreadable.') } catch (err) { fail(w.trap(err)) }
+      },
+      names(list) { names = list; $('saved').textContent = `${list.filter(Boolean).length} of 4 players here. The world goes on while this menu is open.` },
+    })
+    $('link').hidden = false; $('quit').textContent = 'Leave'
+    $('link').onclick = async () => { try { await navigator.clipboard.writeText(location.href); $('link').textContent = 'Copied' } catch { prompt('Send this to your friends:', location.href) } }
+  }
+  const labels = Array.from({ length: 4 }, () => { const d = document.createElement('div'); d.hidden = true; $('names').append(d); return d }), friends = w.alloc(128)
+  function label(t) {
+    const n = e.bc_friends(h, t, friends, 16), v = w.view('f64', friends, 16)
+    labels.forEach((d, i) => {
+      const p = i < n && renderer.project(v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3])
+      d.hidden = !p || p[2] > 64 || !names[v[i * 4]]; if (d.hidden) return
+      d.textContent = names[v[i * 4]]
+      d.style.transform = `translate(${p[0] * innerWidth}px,${p[1] * innerHeight}px) translate(-50%,-100%)`
+    })
+  }
 
   let paused = true, screen = 0, dead = 0
   const touch = matchMedia('(pointer: coarse)').matches || q.has('touch')
@@ -84,7 +155,7 @@ async function play(seed) {
   if (player) { input.state.yaw = player.yaw; input.state.pitch = player.pitch; input.state.selected = player.selected }
   $('resume').onclick = resume
   $('respawn').onclick = () => { act(3, 0, 0); lock() }
-  $('quit').onclick = async () => { await save(); location.search = '' }
+  $('quit').onclick = async () => { net?.close(); await save(); location.href = location.pathname }
   $('t-bag').onclick = () => { if (active()) act(1, 0, 0) }
   $('t-menu').onclick = pause
   $('full').hidden = !document.fullscreenEnabled // iPhone has none
@@ -108,7 +179,7 @@ async function play(seed) {
 
   // after a trap the state is gone, so nothing is saved
   async function save() {
-    if (!store || stopped) return
+    if (net || !store || stopped) return
     const t0 = performance.now()
     let words
     try {
@@ -133,11 +204,13 @@ async function play(seed) {
     const dt = Math.min(now - last, 250); last = now
     const t0 = performance.now(), s = input.state
     try {
-      if (!paused) {
+      if (!paused || net) {
         acc += dt
         for (; acc >= TICK; acc -= TICK) {
           const t = performance.now()
-          e.bc_tick(h, s.buttons, s.pressed, s.yaw, s.pitch, s.selected); s.pressed = 0
+          // both sides must use the very same angles
+          const yaw = net ? Math.fround(s.yaw) : s.yaw, pitch = net ? Math.fround(s.pitch) : s.pitch
+          e.bc_tick(h, s.buttons, s.pressed, yaw, pitch, s.selected); net?.input(++seq, s.buttons, s.pressed, yaw, pitch, s.selected); s.pressed = 0
           const ms = performance.now() - t; keep(perf.ticks, ms); perf.tickMax = Math.max(perf.tickMax, ms)
         }
         const n = e.bc_events(h, events, 256)
@@ -163,6 +236,7 @@ async function play(seed) {
         dark: v[3], sun: [Math.cos(a), Math.sin(a), 0], sky, zenith, time: now / 1000,
         target: u[10] ? [u[11] | 0, u[12] | 0, u[13] | 0] : null, boxes: w.view('f32', boxes, n * 16), boxCount: n,
       })
+      if (net) label(acc / TICK)
     } catch (err) { return fail(w.trap(err)) }
     keep(perf.frames, performance.now() - t0); keep(perf.gaps, dt)
     if (stream.stats.gens > 4 && stream.stats.pending === 0) document.body.dataset.ready ??= String(performance.now() - perf.start)
@@ -170,6 +244,7 @@ async function play(seed) {
   }
   // tests and benchmarks drive the same instance
   let shown = 0
-  if (q.has('debug')) window.game = { w, h, boxPtr: boxes, boxes: () => shown, input: input.state, save, resume, hud: () => w.view('u32', hud, HUD).slice(), view: () => w.view('f64', view, 12).slice(), saveBuf, SAVE, len }
+  if (q.has('debug')) window.game = { w, h, boxPtr: boxes, boxes: () => shown, input: input.state, save, resume, hud: () => w.view('u32', hud, HUD).slice(), view: () => w.view('f64', view, 12).slice(), saveBuf, SAVE, len, net, names: () => names }
+  if (net) resume()
   requestAnimationFrame(frame)
 }
