@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 80
+pub const TILES: u32 = 84
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -157,7 +157,8 @@ pub const TOOL_TILES: u32 = 41
 pub const SKIN_TILES: u32 = 61
 /// Cracks: 0..=3, darkening overlays.
 pub const CRACK_TILES: u32 = 68
-/// Chest top, chest side, sapling, bed head, bed foot, bed side, wall torch, its flame.
+/// Chest top, chest side, sapling, bed head, bed foot, bed side, wall torch, its flame,
+/// door top, door bottom with the knob right and left, door icon.
 pub const CHEST_TILES: u32 = 72
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
@@ -175,6 +176,21 @@ priv fn bed_tile(k: u32, x: i32, y: i32) -> u32 {
     red
 }
 
+priv fn door_tile(k: u32, x: i32, y: i32) -> u32 {
+    let s = 215 + rnd(40, x, y / 3) / 7
+    if k == 11 {
+        if x < 4 || x > 11 { return 0 }
+        if y > 9 && y < 14 && x > 5 && x < 10 { return 0 }
+        if x == 10 && y == 7 { return hex(0xe0c060, 256) }
+        return hex(if x == 4 || x == 11 || y == 0 || y == 15 { 0x6b4a24 } else { 0xb98a4e }, s)
+    }
+    if k == 8 && y > 3 && y < 12 && x > 3 && x < 12 { return if x == 7 || x == 8 || y == 7 { hex(0x6b4a24, s) } else { 0 } }
+    let knob: i32 = if k == 9 { 11 } else { 3 }
+    if k != 8 && y > 11 && y < 14 && (x == knob || x == knob + 1) { return hex(0xe0c060, if y == 12 { 200 } else { 256 }) }
+    let frame = x < 3 || x > 12 || (k == 8 && y > 12) || (k != 8 && y < 3)
+    hex(if frame { 0x7d5729 } else { 0xb98a4e }, if !frame && x % 3 == 2 { s - 45 } else { s })
+}
+
 priv fn sapling_tile(x: i32, y: i32) -> u32 {
     let d = (x * 2 - 15).abs() + (y * 2 - 20).abs()
     if y < 7 && x > 6 && x < 9 { return hex(0x6b5232, 235) }
@@ -183,6 +199,7 @@ priv fn sapling_tile(x: i32, y: i32) -> u32 {
 
 priv fn chest_tile(k: u32, x: i32, y: i32) -> u32 {
     if k == 2 { return sapling_tile(x, y) }
+    if k > 7 { return door_tile(k, x, y) }
     if k == 7 || (k == 6 && (y == 12 || y == 13)) { return hex(if k == 7 || y == 13 { 0xfff2a0 } else { 0xffb52e }, 256) }
     if k == 6 { return hex(0x84643a, 220 + rnd(23, x, y) / 7) }
     if k > 2 { return bed_tile(k, x, y) }
@@ -203,7 +220,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 20480 {
+pub fn paint(mut out: [u32]) requires out.len() >= 21504 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

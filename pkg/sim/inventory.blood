@@ -42,7 +42,8 @@ const P: u8 = core.block.PLANKS
 const S: u8 = core.item.STICK
 const C: u8 = core.block.COBBLE
 
-const RECIPES: [Recipe; 8] = [
+const RECIPES: [Recipe; 9] = [
+    Recipe { w: 2, h: 3, cells: [P, P, P, P, P, P, 0, 0, 0], out: core.block.DOOR, n: 3 },
     Recipe { w: 3, h: 2, cells: [P, P, P, P, P, P, 0, 0, 0], out: core.block.BED, n: 1 },
     Recipe { w: 3, h: 3, cells: [P, P, P, P, 0, P, P, P, P], out: core.block.CHEST, n: 1 },
     Recipe { w: 1, h: 1, cells: [core.block.LOG, 0, 0, 0, 0, 0, 0, 0, 0], out: P, n: 4 },

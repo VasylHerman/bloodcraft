@@ -85,6 +85,7 @@ test "worst cases fit their buffers" {
     let b = Vec.filled<u8>(PAD_CELLS, core.block.TORCH)
     assert build(b).n.cutout == 20480
     assert build(Vec.filled<u8>(PAD_CELLS, core.block.WALL_TORCH)).n.cutout == 20480
+    assert build(Vec.filled<u8>(PAD_CELLS, core.block.DOOR)).n.cutout == 20480
     for z in -1..=16i32 { for x in -1..=16i32 { for y in -1..=16i32 { b[pad_at(x, y, z)] = if (x + y + z) & 1 == 0 { core.block.LEAVES } else { core.block.AIR } } } }
     assert build(b).n.cutout == 12288
     for z in -1..=16i32 { for x in -1..=16i32 { for y in -1..=16i32 { b[pad_at(x, y, z)] = if (x + y + z) & 1 == 0 { core.block.WATER } else { core.block.AIR } } } }
@@ -104,7 +105,7 @@ test "meshing does not allocate" {
 }
 
 test "tiles for real blocks and items are not blank" {
-    let px = Vec.filled<u32>(20480, 0)
+    let px = Vec.filled<u32>(21504, 0)
     mesh.art.paint(mut px)
     for id in 1..100u32 {
         if (id >= core.block.COUNT.to_u32() && id < 64) || (id > 72 && id < 80) { continue }

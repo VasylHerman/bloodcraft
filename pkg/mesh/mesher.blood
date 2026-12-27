@@ -301,6 +301,34 @@ priv fn wall_torch(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n
     }
 }
 
+/// Half a door: a panel 3 thick, without the face where the halves meet.
+priv fn door(b: u8, upper: bool, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
+    let c = flat_light(l)
+    let edge = core.block.door_edge(b)
+    let x0 = if edge == 1 { x + 13 } else { x }
+    let x1 = if edge == 0 { x + 3 } else { x + 16 }
+    let z0 = if edge == 3 { z + 13 } else { z }
+    let z1 = if edge == 2 { z + 3 } else { z + 16 }
+    let side = (b - core.block.DOOR) / 2
+    // the knob is far from the hinge
+    let high = side == 0 || side == (if core.block.is_shut(b) { 3 } else { 2 })
+    let inner: u32 = if upper { 2 } else { 3 }
+    for face in 0..6u32 {
+        if face == inner { continue }
+        let p = match face {
+            0 => rect(0, x0, y, z0, y + 16, z1),
+            1 => rect(1, x1, y, z0, y + 16, z1),
+            2 => rect(2, y, x0, z0, x1, z1),
+            3 => rect(3, y + 16, x0, z0, x1, z1),
+            4 => rect(4, z0, x0, y, x1, y + 16),
+            _ => rect(5, z1, x0, y, x1, y + 16),
+        }
+        let tex: u32 = if upper { 80 } else if high == (face == 0 || face == 5) { 81 } else { 82 }
+        let q = slot(mut n, true, cap)
+        emit(mut solid, q, face, tex, p, [c, c, c, c])
+    }
+}
+
 /// A full-width box 9 high.
 priv fn bed(b: u8, l: u8, x: u32, y: u32, z: u32, mut solid: [u32], mut n: Counts, cap: u64) {
     let c = flat_light(l)
@@ -339,6 +367,8 @@ pub fn section(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32]) ->
                     torch(light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.is_wall_torch(b) {
                     wall_torch(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
+                } else if core.block.is_door(b) {
+                    door(b, core.block.is_door(blocks[at(i - DY)]), light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.is_bed(b) {
                     bed(b, light[at(i)], px, py, pz, mut solid, mut n, cap)
                 } else if core.block.flags(b) & core.block.CROSS != 0 {

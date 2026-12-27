@@ -211,6 +211,119 @@ test "torches stand on floors and refuse ceilings" {
     assert g.slots[0].n == 1 && count_blocks(g, core.block.TORCH) == 1
 }
 
+test "doors are placed whole and removed whole" {
+    let p = core.block.PLANKS
+    let made = craft(grid_of([[p, p, 0], [p, p, 0], [p, p, 0]]))
+    assert made.id == core.block.DOOR && made.n == 3
+    let g = arena()
+    for k in 0..4u64 {
+        g.yaw = k.to_f64() * std.f64.PI / 2.0
+        assert g.place_door(20, 11, 20)
+        run(mut g, 5)
+        assert core.block.is_door(g.grid.get(20, 11, 20)) && g.grid.get(20, 12, 20) == g.grid.get(20, 11, 20)
+        g.drops.clear()
+        g.pop_block(20, 11 + (k % 2).to_i32(), 20, 0)
+        run(mut g, 3)
+        assert g.grid.get(20, 11, 20) == core.block.AIR && g.grid.get(20, 12, 20) == core.block.AIR
+        assert g.drops.len() == 1 && g.drops[0].s.id == core.block.DOOR
+    }
+    put_block(mut g, 20, 12, 20, core.block.STONE)
+    assert !g.place_door(20, 11, 20) && !g.place_door(22, 13, 22)
+    // digging the floor away drops it
+    assert g.place_door(30, 11, 30)
+    g.drops.clear()
+    put_block(mut g, 30, 10, 30, core.block.AIR)
+    run(mut g, 3)
+    assert g.grid.get(30, 11, 30) == core.block.AIR && g.grid.get(30, 12, 30) == core.block.AIR && g.drops.len() == 1
+}
+
+/// A wall across the arena at z = 20 with a door at x = 24, panel on +z.
+priv fn doorway() -> Game {
+    let g = arena()
+    for x in 0..48i32 { for y in 11..15i32 { if x != 24 || y > 12 { put_block(mut g, x, y, 20, core.block.STONE) } } }
+    assert g.place_door(24, 11, 20)
+    g
+}
+
+test "a shut door stops the player" {
+    let g = doorway()
+    g.buttons = FORWARD
+    run(mut g, 60)
+    assert near(g.body.pos.z, 21.0 + HALF, 0.000001)
+    // and from behind, at the panel itself
+    g.body.pos = Vec3 { x: 24.5, y: 11.0, z: 18.0 }
+    g.buttons = BACK
+    run(mut g, 60)
+    assert near(g.body.pos.z, 20.8125 - HALF, 0.000001)
+}
+
+test "an open door lets the player through" {
+    let g = doorway()
+    g.body.pos.z = 22.5
+    g.pressed = USE
+    g.tick()
+    assert !core.block.is_shut(g.grid.get(24, 11, 20)) && !core.block.is_shut(g.grid.get(24, 12, 20))
+    g.buttons = FORWARD
+    run(mut g, 60)
+    assert g.body.pos.z < 19.0
+    assert g.body.pos.x == 24.5
+}
+
+test "doors swing through bodies" {
+    let g = doorway()
+    g.swing_door(24, 12, 20)
+    g.body.pos = Vec3 { x: 24.5, y: 11.0, z: 20.7 }
+    g.swing_door(24, 11, 20)
+    assert core.block.is_shut(g.grid.get(24, 11, 20)) && core.block.is_shut(g.grid.get(24, 12, 20))
+    run(mut g, 5)
+    assert g.body.pos == Vec3 { x: 24.5, y: 11.0, z: 20.7 }
+    assert g.body.pos == Vec3 { x: 24.5, y: 11.0, z: 20.7 }
+    g.buttons = BACK
+    run(mut g, 30)
+    assert g.body.pos.z > 21.5
+}
+
+test "clicks pass an open doorway" {
+    let g = doorway()
+    let e = Vec3 { x: 24.5, y: 11.6, z: 22.0 }
+    let d = Vec3 { x: 0.0, y: 0.0, z: -1.0 }
+    let .Some(h) = raycast(g.grid, e, d, REACH) else { assert false; return }
+    assert h.z == 20 && h.face == 5 && near(h.dist, 1.0, 0.000001)
+    g.swing_door(24, 11, 20)
+    assert raycast(g.grid, e, d, REACH) is .None
+    put_block(mut g, 24, 11, 18, core.block.STONE)
+    let .Some(s) = raycast(g.grid, e, d, REACH) else { assert false; return }
+    assert s.z == 18 && near(s.dist, 3.0, 0.000001)
+}
+
+test "zombies stay behind a shut door" {
+    for open in [false, true] {
+        let g = doorway()
+        if open { g.swing_door(24, 11, 20) }
+        g.time = 18000
+        g.body.pos.z = 21.4
+        g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 24.5, y: 11.0, z: 17.5 }))
+        for _ in 0..200u32 {
+            g.mobs.truncate(1)
+            g.tick()
+        }
+        assert (g.health < 20.0) == open
+    }
+}
+
+test "doors survive a save" {
+    let g = doorway()
+    g.swing_door(24, 11, 20)
+    let b = g.grid.get(24, 11, 20)
+    let c = Vec.filled<u8>(world.CHUNK_CELLS, 0)
+    for y in 0..world.H { for z in 16..32i32 { for x in 16..32i32 { c[world.cell(x & 15, y, z & 15)] = g.grid.get(x, y, z) } } }
+    let out = Vec.filled<u8>(world.CHUNK_CELLS, 0)
+    let bytes = Vec.filled<u8>(world.CHUNK_CELLS * 2 + 64, 0)
+    let n = world.encode(c, mut bytes)
+    assert world.decode(bytes.view_of()[0..n], mut out)
+    assert out[world.cell(8, 11, 4)] == b && out[world.cell(8, 12, 4)] == b
+}
+
 test "water spreads 7 blocks, one step per 5 ticks, and drains" {
     let g = arena()
     put_block(mut g, 20, 11, 20, core.block.WATER)

@@ -1,0 +1,30 @@
+/// Doors: placing, opening and removing both halves.
+namespace sim
+
+pub fn Game.place_door(mut g: Game, x: i32, y: i32, z: i32) -> bool {
+    if y + 1 >= world.H || !core.block.is_replaceable(g.grid.get(x, y + 1, z)) || !core.block.is_solid(g.grid.get(x, y - 1, z)) { return false }
+    let d = facing(g.yaw, 0.0)
+    // the edge towards the player
+    let side: u8 = if d.x.abs() > d.z.abs() { if d.x < 0.0 { 1 } else { 0 } } else if d.z < 0.0 { 3 } else { 2 }
+    let b = core.block.DOOR + side * 2
+    let o = door_box(b, x, y, z)
+    o.hi[1] += 1.0
+    if body_meets(g.body.pos, HALF, TALL, o) { return false }
+    for m in g.mobs { if body_meets(m.body.pos, m.body.half, m.body.height, o) { return false } }
+    if !g.set_block(x, y, z, b) || !g.set_block(x, y + 1, z, b) { return false }
+    g.sound(SND_PLACE, 2, g.body.pos)
+    true
+}
+
+pub fn Game.swing_door(mut g: Game, x: i32, y: i32, z: i32) {
+    let low = if core.block.is_door(g.grid.get(x, y - 1, z)) { y - 1 } else { y }
+    let b = core.block.DOOR + (g.grid.get(x, low, z) - core.block.DOOR ^ 1)
+    let _ = g.set_block(x, low, z, b)
+    if core.block.is_door(g.grid.get(x, low + 1, z)) { let _ = g.set_block(x, low + 1, z, b) }
+    g.sound(SND_DOOR, (b - core.block.DOOR & 1).to_u32(), Vec3 { x: x.to_f64() + 0.5, y: low.to_f64(), z: z.to_f64() + 0.5 })
+}
+
+/// Called with one half already gone.
+pub fn Game.remove_door_half(mut g: Game, x: i32, y: i32, z: i32) {
+    for yy in [y - 1, y + 1] { if core.block.is_door(g.grid.get(x, yy, z)) { let _ = g.set_block(x, yy, z, core.block.AIR) } }
+}

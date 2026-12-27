@@ -64,6 +64,7 @@ pub fn supported(g: world.Grid, b: u8, x: i32, y: i32, z: i32) -> bool {
         return core.block.is_solid(g.get(x + dx, y, z + dz))
     }
     let under = g.get(x, y - 1, z)
+    if core.block.is_door(b) { return core.block.is_door(under) || (core.block.is_solid(under) && core.block.is_door(g.get(x, y + 1, z))) }
     if b == core.block.CACTUS { return under == core.block.CACTUS || under == core.block.SAND }
     if b == core.block.TORCH || core.block.is_bed(b) { return core.block.is_solid(under) }
     under == core.block.GRASS || under == core.block.DIRT || under == core.block.SNOW_GRASS

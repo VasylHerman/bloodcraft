@@ -208,6 +208,7 @@ pub fn harvests(b: u8, item: u8) -> bool {
 pub fn yields(b: u8, roll: u32) -> u8 {
     if core.block.is_bed(b) { return core.block.BED }
     if core.block.is_wall_torch(b) { return core.block.TORCH }
+    if core.block.is_door(b) { return core.block.DOOR }
     match b {
         1 => core.block.COBBLE,
         2 | 32 => core.block.DIRT,
@@ -242,6 +243,7 @@ pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
         }
     }
     if core.block.is_bed(b) { g.remove_other_half(x, y, z, b) }
+    if core.block.is_door(b) { g.remove_door_half(x, y, z) }
     if !harvests(b, item) { return }
     let id = yields(b, g.rng.next())
     if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: 1 }) }
@@ -347,6 +349,11 @@ priv fn Game.use_item(mut g: Game) {
     if !clicked && g.use_wait > 0 { return }
     if raycast(g.grid, g.eye(), facing(g.yaw, g.pitch), REACH) is .Some(h) {
         let b = g.grid.get(h.x, h.y, h.z)
+        if core.block.is_door(b) && !g.down(SNEAK) {
+            if clicked { g.swing_door(h.x, h.y, h.z) }
+            g.eating = 0
+            return
+        }
         if clicked && !g.down(SNEAK) {
             if b == core.block.TABLE {
                 g.open_screen(TABLE)
@@ -410,6 +417,7 @@ priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
     }
     if y < 0 || y >= world.H || !core.block.is_replaceable(g.grid.get(x, y, z)) { return false }
     if id == core.block.BED { return g.place_bed(x, y, z) }
+    if id == core.block.DOOR { return g.place_door(x, y, z) }
     if id == core.block.TORCH && !core.block.is_replaceable(over) {
         if h.face == 2 { return false }
         if h.face != 3 {

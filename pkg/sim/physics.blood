@@ -1,4 +1,4 @@
-/// Box collision and ray casting against the grid. Every solid block is a full cube.
+/// Box collision and ray casting against the grid. Solid blocks are full cubes; doors are thin panels.
 namespace sim
 
 @derive(Copy, Eq, Show)
@@ -17,6 +17,10 @@ pub struct Body {
     pub in_water: bool = false
 }
 
+/// Low and high corners.
+@derive(Copy)
+pub struct Box { pub lo: [f64; 3], pub hi: [f64; 3] }
+
 const EPS: f64 = 0.0000001
 
 pub fn cell_of(v: f64) -> i32 { v.floor().to_i32() }
@@ -32,9 +36,81 @@ priv fn solid_in(g: world.Grid, x0: i32, x1: i32, y0: i32, y1: i32, z0: i32, z1:
     false
 }
 
+priv fn body_box(p: Vec3, half: f64, height: f64) -> Box { Box { lo: [p.x - half, p.y, p.z - half], hi: [p.x + half, p.y + height, p.z + half] } }
+
+/// The part of a cell a door fills.
+pub fn door_box(b: u8, x: i32, y: i32, z: i32) -> Box {
+    let o = Box { lo: [x.to_f64(), y.to_f64(), z.to_f64()], hi: [x.to_f64() + 1.0, y.to_f64() + 1.0, z.to_f64() + 1.0] }
+    match core.block.door_edge(b) {
+        0 => o.hi[0] -= 0.8125,
+        1 => o.lo[0] += 0.8125,
+        2 => o.hi[2] -= 0.8125,
+        _ => o.lo[2] += 0.8125,
+    }
+    o
+}
+
+priv fn meets(a: Box, b: Box, axis: u64) -> bool { a.lo[axis] < b.hi[axis] - EPS && a.hi[axis] > b.lo[axis] + EPS }
+
+pub fn body_meets(p: Vec3, half: f64, height: f64, b: Box) -> bool {
+    let a = body_box(p, half, height)
+    meets(a, b, 0) && meets(a, b, 1) && meets(a, b, 2)
+}
+
+priv fn in_door(g: world.Grid, p: Vec3, half: f64, height: f64) -> bool {
+    for z in cell_of(p.z - half + EPS)..=cell_of(p.z + half - EPS) {
+        for x in cell_of(p.x - half + EPS)..=cell_of(p.x + half - EPS) {
+            for y in cell_of(p.y + EPS)..=cell_of(p.y + height - EPS) {
+                let b = g.get(x, y, z)
+                if core.block.is_door(b) && body_meets(p, half, height, door_box(b, x, y, z)) { return true }
+            }
+        }
+    }
+    false
+}
+
+/// Shorten a move of `a` by `d` along `axis` where a door panel is in the way.
+priv fn clip(g: world.Grid, a: Box, axis: u64, d: f64) -> f64 {
+    if d == 0.0 { return d }
+    let s = a
+    if d > 0.0 { s.hi[axis] += d } else { s.lo[axis] += d }
+    let r = d
+    for z in cell_of(s.lo[2] + EPS)..=cell_of(s.hi[2] - EPS) {
+        for x in cell_of(s.lo[0] + EPS)..=cell_of(s.hi[0] - EPS) {
+            for y in cell_of(s.lo[1] + EPS)..=cell_of(s.hi[1] - EPS) {
+                let b = g.get(x, y, z)
+                if !core.block.is_door(b) { continue }
+                let o = door_box(b, x, y, z)
+                if !meets(s, o, 0) || !meets(s, o, 1) || !meets(s, o, 2) { continue }
+                // already inside: free to leave
+                if d > 0.0 && a.hi[axis] <= o.lo[axis] + EPS { r = std.f64.min(r, std.f64.max(o.lo[axis] - a.hi[axis], 0.0)) }
+                if d < 0.0 && a.lo[axis] >= o.hi[axis] - EPS { r = std.f64.max(r, std.f64.min(o.hi[axis] - a.lo[axis], 0.0)) }
+            }
+        }
+    }
+    r
+}
+
+/// Whether a door panel is on the line between two bodies, at chest height.
+pub fn door_between(g: world.Grid, a: Vec3, b: Vec3) -> bool {
+    let o = Vec3 { x: a.x, y: a.y + 1.2, z: a.z }
+    let d = Vec3 { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }
+    let e = Vec3 { x: o.x + d.x, y: o.y + d.y, z: o.z + d.z }
+    for z in cell_of(std.f64.min(o.z, e.z))..=cell_of(std.f64.max(o.z, e.z)) {
+        for x in cell_of(std.f64.min(o.x, e.x))..=cell_of(std.f64.max(o.x, e.x)) {
+            for y in cell_of(std.f64.min(o.y, e.y))..=cell_of(std.f64.max(o.y, e.y)) {
+                let c = g.get(x, y, z)
+                if core.block.is_door(c) && ray_enters(o, d, door_box(c, x, y, z), 1.0) is .Some(_) { return true }
+            }
+        }
+    }
+    false
+}
+
 /// Whether a box at `p` overlaps solid blocks.
 pub fn collides(g: world.Grid, p: Vec3, half: f64, height: f64) -> bool {
-    solid_in(g, cell_of(p.x - half + EPS), cell_of(p.x + half - EPS), cell_of(p.y + EPS), cell_of(p.y + height - EPS), cell_of(p.z - half + EPS), cell_of(p.z + half - EPS))
+    solid_in(g, cell_of(p.x - half + EPS), cell_of(p.x + half - EPS), cell_of(p.y + EPS), cell_of(p.y + height - EPS), cell_of(p.z - half + EPS), cell_of(p.z + half - EPS)) ||
+        in_door(g, p, half, height)
 }
 
 /// Furthest the interval `[lo, hi]` can move by `d` before cell `hit(c)` stops it.
@@ -62,6 +138,7 @@ pub fn Body.advance(mut b: Body, g: world.Grid) {
     let z0 = cell_of(p.z - w + EPS)
     let z1 = cell_of(p.z + w - EPS)
     let dy = sweep(p.y, p.y + b.height, want.y, { c => solid_in(g, x0, x1, c, c, z0, z1) })
+    dy = clip(g, body_box(p, w, b.height), 1, dy)
     p.y += dy
     let y0 = cell_of(p.y + EPS)
     let y1 = cell_of(p.y + b.height - EPS)
@@ -72,11 +149,13 @@ pub fn Body.advance(mut b: Body, g: world.Grid) {
             let a = cell_of(p.z - w + EPS)
             let e = cell_of(p.z + w - EPS)
             dx = sweep(p.x - w, p.x + w, want.x, { c => solid_in(g, c, c, y0, y1, a, e) })
+            dx = clip(g, body_box(p, w, b.height), 0, dx)
             p.x += dx
         } else {
             let a = cell_of(p.x - w + EPS)
             let e = cell_of(p.x + w - EPS)
             dz = sweep(p.z - w, p.z + w, want.z, { c => solid_in(g, a, e, y0, y1, c, c) })
+            dz = clip(g, body_box(p, w, b.height), 2, dz)
             p.z += dz
         }
     }
@@ -139,7 +218,9 @@ pub fn raycast(g: world.Grid, o: Vec3, d: Vec3, reach: f64) -> Option<Hit> {
     while t <= reach {
         let b = g.get(x, y, z)
         if b == core.block.VOID { return .None }
-        if b != core.block.AIR && !core.block.is_water(b) { return .Some(Hit { x, y, z, face, dist: t }) }
+        if core.block.is_door(b) {
+            if ray_enters(o, d, door_box(b, x, y, z), reach) is .Some(e) { return .Some(Hit { x, y, z, face: e.1, dist: e.0 }) }
+        } else if b != core.block.AIR && !core.block.is_water(b) { return .Some(Hit { x, y, z, face, dist: t }) }
         if tx < ty && tx < tz {
             t = tx
             tx += ix
@@ -160,19 +241,30 @@ pub fn raycast(g: world.Grid, o: Vec3, d: Vec3, reach: f64) -> Option<Hit> {
     .None
 }
 
-/// Distance along a ray to a box, if it enters within `reach`.
-pub fn ray_box(o: Vec3, d: Vec3, p: Vec3, half: f64, height: f64, reach: f64) -> Option<f64> {
+/// Distance along a ray to a body, if it enters within `reach`.
+pub fn ray_box(o: Vec3, d: Vec3, p: Vec3, half: f64, height: f64, reach: f64) -> Option<f64> { if ray_enters(o, d, body_box(p, half, height), reach) is .Some(e) { .Some(e.0) } else { .None } }
+
+/// Distance along a ray to a box, and the face it enters by.
+priv fn ray_enters(o: Vec3, d: Vec3, b: Box, reach: f64) -> Option<(f64, u32)> {
     let lo: f64 = 0.0
     let hi = reach
-    for (a, k, u, v) in [(o.x, d.x, p.x - half, p.x + half), (o.y, d.y, p.y, p.y + height), (o.z, d.z, p.z - half, p.z + half)] {
+    let face: u32 = 3
+    let from: [f64; 3] = [o.x, o.y, o.z]
+    let way: [f64; 3] = [d.x, d.y, d.z]
+    for i in 0..3u64 {
+        let a = from[i]
+        let k = way[i]
         if k.abs() < 0.000000001 {
-            if a < u || a > v { return .None }
+            if a < b.lo[i] || a > b.hi[i] { return .None }
             continue
         }
-        let s = (u - a) / k
-        let e = (v - a) / k
-        lo = std.f64.max(lo, std.f64.min(s, e))
+        let s = (b.lo[i] - a) / k
+        let e = (b.hi[i] - a) / k
+        if std.f64.min(s, e) > lo {
+            lo = std.f64.min(s, e)
+            face = i.to_u32() * 2 + (if k > 0.0 { 0 } else { 1 })
+        }
         hi = std.f64.min(hi, std.f64.max(s, e))
     }
-    if lo <= hi { .Some(lo) } else { .None }
+    if lo <= hi { .Some((lo, face)) } else { .None }
 }

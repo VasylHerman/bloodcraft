@@ -63,7 +63,10 @@ priv fn Pathfinder.pop(mut p: Pathfinder) -> u32 {
     top
 }
 
-priv fn clear(g: world.Grid, x: i32, y: i32, z: i32) -> bool { !core.block.is_solid(g.get(x, y, z)) }
+priv fn clear(g: world.Grid, x: i32, y: i32, z: i32) -> bool {
+    let b = g.get(x, y, z)
+    !core.block.is_solid(b) && !core.block.is_shut(b)
+}
 
 /// Whether a two-block-tall walker can stand here.
 pub fn standable(g: world.Grid, x: i32, y: i32, z: i32) -> bool {
