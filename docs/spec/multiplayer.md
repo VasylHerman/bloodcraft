@@ -61,3 +61,12 @@ There are no database backups.
 | Names | shown above other players up to 64 blocks away, also through walls | tests/together.mjs |
 | Menu | does not stop a shared world | tests/together.mjs |
 | Server away | says so and keeps trying; single player does not need the server | tests/together.mjs |
+
+## Together
+
+| Behaviour | Value | Test |
+|---|---|---|
+| Two at one chest | 3000 mixed clicks keep every item, and both see the same slots | tests/shared.mjs |
+| Leaving with a full hand | what was held comes back on return | tests/shared.mjs |
+| Sleeping alone | the screen stays dark and says the others are awaited; jump gets up | tests/shared.mjs |
+| Death | things drop for anybody to take; the dead are not drawn; waking is at their own bed | tests/shared.mjs |

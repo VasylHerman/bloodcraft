@@ -11,7 +11,7 @@ const word = (i) => i < 76 ? 16 + i : 24 + i
 export const nameOf = (id) => id >= 100 && id < 112 ? `${METALS[id - 100 >> 2]} ${PIECES[id - 100 & 3]}` : id >= 80 && id < 100 ? `${TIERS[id - 80 >> 2]} ${CLASSES[id - 80 & 3]}` : NAMES[id] ?? ''
 const $ = (id) => document.getElementById(id)
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i)
-const NOTES = ['', 'Respawn point set. You can only sleep at night.', 'You cannot sleep now, zombies are near.', 'Your bed is gone.']
+const NOTES = ['', 'Respawn point set. You can only sleep at night.', 'You cannot sleep now, zombies are near.', 'Your bed is gone.', 'Waiting for the others to sleep. Jump to get up.']
 const TITLES = ['', 'Inventory', 'Crafting table', 'Furnace', 'Chest']
 
 export function createUi({ tiles, items, act }) {
@@ -99,6 +99,7 @@ export function createUi({ tiles, items, act }) {
     $('hand').classList.toggle('swing', h[9] > 0 || h[15] < 5)
     $('water').style.opacity = view[5]; $('hurt').style.opacity = Math.max(0, view[8] - 4) / 14
     $('sleep').style.opacity = h[96] / 80
+    if (h[96] > 100 && !$('note').classList.contains('on')) notice(4)
     const was = last; last = v
     return was.screen !== undefined && (was.screen !== v.screen || was.dead !== v.dead)
   }

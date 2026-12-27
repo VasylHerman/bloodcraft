@@ -361,7 +361,8 @@ pub fn Game.apply(mut g: Game, d: [u32]) -> bool {
     g.far.pending.truncate(keep)
     let now = g.me.body.pos
     let off = Vec3 { x: was.x - now.x, y: was.y - now.y, z: was.z - now.z }
-    if away(was, now) > 3.0 {
+    // `slip` also grows while a hidden page draws nothing
+    if away(was, now) > 3.0 || away(g.far.slip, Vec3 {}) > 3.0 {
         g.far.slip = Vec3 {}
         g.me.prev = now
     } else {
