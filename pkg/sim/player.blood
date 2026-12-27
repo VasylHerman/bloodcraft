@@ -68,6 +68,7 @@ pub fn Game.walk(mut g: Game) {
     }
     if g.me.body.on_ground {
         if g.me.fall > 3.0 { g.hurt((g.me.fall - 3.0).ceil(), .None) }
+        if g.me.fall > 0.5 { g.trample() }
         g.me.fall = 0.0
     }
     g.me.body.settle(was)
@@ -241,11 +242,14 @@ pub fn yields(b: u8, roll: u32) -> u8 {
     if core.block.is_bed(b) { return core.block.BED }
     if core.block.is_wall_torch(b) { return core.block.TORCH }
     if core.block.is_door(b) { return core.block.DOOR }
+    if core.block.is_wheat(b) && b != core.block.RIPE { return core.item.SEEDS }
     match b {
         1 => core.block.COBBLE,
-        2 | 32 => core.block.DIRT,
+        2 | 32 | 128 | 129 => core.block.DIRT,
+        29 => if roll % 8 == 0 { core.item.SEEDS } else { 0 },
+        137 => core.item.WHEAT,
         9 => if roll % 200 == 0 { core.item.APPLE } else if roll % 20 == 1 { core.block.SAPLING } else { 0 },
-        10 | 15 | 29 => 0,
+        10 | 15 => 0,
         11 => core.item.COAL,
         14 => core.item.DIAMOND,
         27 => core.block.FURNACE,
@@ -278,10 +282,15 @@ pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
     if !harvests(b, item) { return }
     let id = yields(b, g.rng.next())
     if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: 1 }) }
+    if b == core.block.RIPE {
+        let n: u8 = 1
+        for _ in 0..3u32 { if g.rng.below(7) < 4 { n += 1 } }
+        g.spill(x, y, z, core.item.Stack { id: core.item.SEEDS, n })
+    }
 }
 
 /// Use up tool durability in the selected slot.
-priv fn Game.wear(mut g: Game, amount: u16) {
+fn Game.wear(mut g: Game, amount: u16) {
     let s = g.me.slots[g.me.selected]
     if !core.item.is_tool(s.id) { return }
     s.dmg += amount
@@ -367,7 +376,8 @@ priv fn Game.strike(mut g: Game, i: u64, item: u8) {
     g.damage_mob(i, dmg)
     g.sound(SND_HIT, 0, m.body.pos)
     g.tire(0.1)
-    g.wear(if core.item.tool_class(item) == core.block.SWORD { 1 } else { 2 })
+    let class = core.item.tool_class(item)
+    g.wear(if class == core.block.SWORD || class == core.block.HOE { 1 } else { 2 })
 }
 
 priv fn Game.use_item(mut g: Game) {
@@ -403,7 +413,12 @@ priv fn Game.use_item(mut g: Game) {
                 return
             }
         }
-        if s.n > 0 && s.id < 64 {
+        if s.n > 0 && core.item.is_hoe(s.id) {
+            if clicked { g.till(h, b) }
+            g.me.eating = 0
+            return
+        }
+        if s.n > 0 && (s.id < 64 || s.id == core.item.SEEDS) {
             if g.place(h, b, s.id) {
                 s.n -= 1
                 g.me.slots[g.me.selected] = if s.n == 0 { core.item.Stack {} } else { s }
@@ -481,7 +496,7 @@ priv fn beside_hit(h: Hit, over: u8) -> Cell {
 
 priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
     let Cell { x, y, z } = beside_hit(h, over)
-    let id = item
+    let id = if item == core.item.SEEDS { core.block.WHEAT } else { item }
     if y < 0 || y >= world.H || !core.block.is_replaceable(g.grid.get(x, y, z)) { return false }
     if id == core.block.BED { return g.place_bed(x, y, z) }
     if id == core.block.DOOR { return g.place_door(x, y, z) }

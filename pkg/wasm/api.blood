@@ -274,11 +274,10 @@ pub fn bc_friends(h: u64, t: f64, mut out: [f64]) -> u32 {
 pub fn bc_items(mut out: [u32]) {
     for i in 0..out.len() {
         let id = i.to_u8()
-        let known = (i > 0 && id < core.block.COUNT) || (i >= 64 && id <= core.item.LAST) || core.item.wears(id)
-        out[i] = if known { mesh.art.icon(id) | (if core.item.wears(id) { core.item.durability(id).to_u32() << 16 } else { 0 }) } else { 0 }
+        out[i] = if core.item.exists(id) { mesh.art.icon(id) | (if core.item.wears(id) { core.item.durability(id).to_u32() << 16 } else { 0 }) } else { 0 }
     }
 }
 
 test "tile numbers agree" {
-    assert sim.SKIN == mesh.art.SKIN_TILES.to_f32() && sim.CRACK == mesh.art.CRACK_TILES.to_f32() && sim.FRIENDS == mesh.art.FRIEND_TILES.to_f32() && sim.PLATES == mesh.art.PLATE_TILES.to_f32() && sim.FLEECE.to_u32() == core.block.texture(core.block.WOOL, 0)
+    assert sim.SKIN == mesh.art.SKIN_TILES.to_f32() && sim.CRACK == mesh.art.CRACK_TILES.to_f32() && sim.FRIENDS == mesh.art.FRIEND_TILES.to_f32() && sim.PLATES == mesh.art.PLATE_TILES.to_f32() && core.block.texture(core.block.FARMLAND, 3) == mesh.art.FARM_TILES && sim.FLEECE.to_u32() == core.block.texture(core.block.WOOL, 0)
 }

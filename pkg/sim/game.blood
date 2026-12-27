@@ -182,7 +182,7 @@ pub fn material(b: u8) -> u32 {
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
     if b == core.block.WOOL { return 5 }
-    if core.block.is_opaque(b) && b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS { return 0 }
+    if core.block.is_opaque(b) && b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS && !core.block.is_farmland(b) { return 0 }
     if core.block.is_opaque(b) { 1 } else { 5 }
 }
 

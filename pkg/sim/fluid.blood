@@ -1,4 +1,4 @@
-/// Scheduled block updates: water, falling blocks, support, leaves and saplings.
+/// Scheduled block updates: water, falling blocks, support and all that grows.
 namespace sim
 
 @derive(Copy)
@@ -66,6 +66,10 @@ pub fn Game.touch(mut g: Game, x: i32, y: i32, z: i32) {
             g.updates.push(g.grid, x + dx, yy, z + dz, g.time + wait)
         } else if b == core.block.SAPLING {
             if supported(g.grid, b, x + dx, yy, z + dz) { g.updates.push(g.grid, x + dx, yy, z + dz, g.time + GROW_CHECK) } else { g.updates.hurry(g.grid, x + dx, yy, z + dz, g.time + 1) }
+        } else if core.block.is_farmland(b) {
+            if g.is_covered(x + dx, yy, z + dz) { g.updates.hurry(g.grid, x + dx, yy, z + dz, g.time + 1) } else { g.tend(x + dx, yy, z + dz) }
+        } else if core.block.is_wheat(b) {
+            if supported(g.grid, b, x + dx, yy, z + dz) { g.tend(x + dx, yy, z + dz) } else { g.updates.hurry(g.grid, x + dx, yy, z + dz, g.time + 1) }
         } else if core.block.falls(b) {
             g.updates.push(g.grid, x + dx, yy, z + dz, g.time + 2)
         } else if core.block.needs_support(b) && !supported(g.grid, b, x + dx, yy, z + dz) {
@@ -81,6 +85,7 @@ pub fn supported(g: world.Grid, b: u8, x: i32, y: i32, z: i32) -> bool {
     }
     let under = g.get(x, y - 1, z)
     if core.block.is_door(b) { return core.block.is_door(under) || (core.block.is_solid(under) && core.block.is_door(g.get(x, y + 1, z))) }
+    if core.block.is_wheat(b) { return core.block.is_farmland(under) }
     if b == core.block.CACTUS { return under == core.block.CACTUS || under == core.block.SAND }
     if b == core.block.TORCH || core.block.is_bed(b) { return core.block.is_solid(under) }
     under == core.block.GRASS || under == core.block.DIRT || under == core.block.SNOW_GRASS
@@ -130,6 +135,10 @@ priv fn Game.update_cell(mut g: Game, x: i32, y: i32, z: i32) {
         g.decay(x, y, z)
     } else if b == core.block.SAPLING {
         g.sprout(x, y, z)
+    } else if core.block.is_farmland(b) {
+        g.weather(x, y, z, b)
+    } else if core.block.is_wheat(b) {
+        g.ripen(x, y, z, b)
     } else if core.block.falls(b) {
         if y > 0 && core.block.is_replaceable(g.grid.get(x, y - 1, z)) {
             let _ = g.set_block(x, y, z, core.block.AIR)

@@ -10,7 +10,7 @@ Food values: wiki pages "Apple", "Raw Porkchop", "Rotten Flesh", "Hunger".
 | Chest | 8 planks in a ring; 27 slots; drops its contents when broken | recalled | chests |
 | Durability | wood 59, stone 131, iron 250, gold 32, diamond 1561 | recalled | tools wear out |
 | Bucket | 3 iron in a V; empty ones stack to 16, full ones do not stack | recalled | buckets move water |
-| Food | apple 4 / 2.4, raw pork 3 / 1.8, cooked pork 8 / 12.8, rotten flesh 4 / 0.8, raw mutton 2 / 1.2, cooked mutton 6 / 9.6 (mutton recalled) | documented | eating |
+| Food | apple 4 / 2.4, raw pork 3 / 1.8, cooked pork 8 / 12.8, rotten flesh 4 / 0.8, raw mutton 2 / 1.2, cooked mutton 6 / 9.6 (mutton recalled), bread in farming.md | documented | eating |
 | Eating | 32 ticks | recalled | eating |
 | Drops | despawn after 6000 ticks, pick up after 10 (40 if thrown) | recalled | drops |
 | Far drops | wait, without ageing, while their chunk is not loaded | recalled | far drops wait |

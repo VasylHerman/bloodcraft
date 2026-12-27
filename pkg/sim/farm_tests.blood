@@ -1,0 +1,126 @@
+namespace sim
+
+/// Right click on the cell under the player, or in front with `pitch`.
+fn use_once(mut g: Game, item: u8, n: u8, pitch: f64) {
+    g.me.slots[0] = core.item.Stack { id: item, n }
+    g.me.pitch = pitch
+    g.me.buttons = USE
+    g.me.pressed = USE
+    g.tick()
+    g.me.buttons = 0
+}
+
+/// Run every waiting update now, at noon.
+fn hasten(mut g: Game) {
+    g.time = 6000
+    for i in 0..g.updates.list.len() { g.updates.list[i].due = 0 }
+    g.run_updates()
+}
+
+/// Farmland of a kind over x, z 20..29 in the arena's floor.
+fn field(mut g: Game, kind: u8) { for z in 20..30i32 { for x in 20..30i32 { let _ = g.grid.set(x, 10, z, kind) } } }
+
+test "hoes till" {
+    let grid: [u8; 9] = [core.block.COBBLE, core.block.COBBLE, 0, 0, core.item.STICK, 0, 0, core.item.STICK, 0]
+    assert craft(grid).id == core.item.HOE + 1
+    for t in 0..5u8 { assert core.item.tool_class(core.item.HOE + t) == core.block.HOE && core.item.tool_tier(core.item.HOE + t) == t.to_u64() }
+    let g = arena()
+    use_once(mut g, core.item.HOE, 1, -1.57)
+    assert g.grid.get(24, 10, 24) == core.block.STONE && g.me.slots[0].dmg == 0
+    put_block(mut g, 24, 10, 24, core.block.GRASS)
+    use_once(mut g, core.item.HOE, 1, -1.57)
+    assert g.grid.get(24, 10, 24) == core.block.FARMLAND && g.me.slots[0].dmg == 1
+    put_block(mut g, 24, 10, 24, core.block.DIRT)
+    put_block(mut g, 28, 10, 28, core.block.WATER)
+    use_once(mut g, core.item.HOE, 1, -1.57)
+    assert g.grid.get(24, 10, 24) == core.block.FARMLAND + 1
+}
+
+test "farmland follows water" {
+    let g = arena()
+    put_block(mut g, 20, 10, 20, core.block.FARMLAND)
+    put_block(mut g, 24, 10, 20, core.block.WATER)
+    put_block(mut g, 19, 10, 20, core.block.FARMLAND)
+    hasten(mut g)
+    assert g.grid.get(20, 10, 20) == core.block.FARMLAND + 1 && g.grid.get(19, 10, 20) == core.block.DIRT
+    put_block(mut g, 24, 10, 20, core.block.STONE)
+    hasten(mut g)
+    assert g.grid.get(20, 10, 20) == core.block.FARMLAND
+    put_block(mut g, 20, 11, 20, core.block.WHEAT)
+    hasten(mut g)
+    assert g.grid.get(20, 10, 20) == core.block.FARMLAND
+    put_block(mut g, 20, 11, 20, core.block.STONE)
+    run(mut g, 3)
+    assert g.grid.get(20, 10, 20) == core.block.DIRT
+}
+
+test "jumping ruins farmland" {
+    let ruined: u32 = 0
+    let g = arena()
+    for _ in 0..40u32 {
+        put_block(mut g, 24, 10, 24, core.block.FARMLAND)
+        put_block(mut g, 24, 11, 24, core.block.WHEAT)
+        run(mut g, 20)
+        assert g.grid.get(24, 11, 24) == core.block.WHEAT
+        g.me.buttons = JUMP
+        g.tick()
+        g.me.buttons = 0
+        run(mut g, 20)
+        if g.grid.get(24, 10, 24) == core.block.DIRT {
+            assert g.grid.get(24, 11, 24) == core.block.AIR
+            ruined += 1
+        }
+    }
+    assert ruined > 20 && ruined < 40
+}
+
+test "wheat ripens" {
+    let g = arena()
+    field(mut g, core.block.FARMLAND)
+    put_block(mut g, 24, 10, 25, core.block.WATER)
+    for x in 20..30i32 { put_block(mut g, x, 11, 22, core.block.WHEAT) }
+    let steps: u32 = 0
+    while count_blocks(g, core.block.RIPE) < 10 && steps < 400 {
+        hasten(mut g)
+        steps += 1
+    }
+    // seven stages at 1 in 3
+    assert steps > 15 && steps < 120
+    // dark: nothing grows
+    put_block(mut g, 20, 11, 22, core.block.WHEAT)
+    for (x, y, z) in [(19i32, 11i32, 22i32), (20, 12, 22), (20, 11, 21), (20, 11, 23), (21, 11, 22)] { put_block(mut g, x, y, z, core.block.STONE) }
+    for _ in 0..100u32 { hasten(mut g) }
+    assert g.grid.get(20, 11, 22) == core.block.WHEAT
+}
+
+test "rows grow faster" {
+    let g = arena()
+    field(mut g, core.block.FARMLAND + 1)
+    for x in 20..30i32 { let _ = g.grid.set(x, 11, 22, core.block.WHEAT) }
+    assert vigour(g.grid, 24, 11, 22) == 10.0
+    for x in 20..30i32 { let _ = g.grid.set(x, 11, 23, core.block.WHEAT) }
+    assert vigour(g.grid, 24, 11, 22) == 5.0
+    field(mut g, core.block.FARMLAND)
+    assert vigour(g.grid, 24, 11, 22) == 2.0
+}
+
+test "seeds, wheat and bread" {
+    let got: u32 = 0
+    for roll in 0..80u32 { if yields(core.block.TALL_GRASS, roll) == core.item.SEEDS { got += 1 } }
+    assert got == 10
+    let g = arena()
+    use_once(mut g, core.item.SEEDS, 2, -1.57)
+    assert g.me.slots[0].n == 2 && g.grid.get(24, 11, 24) == core.block.AIR
+    put_block(mut g, 24, 10, 24, core.block.FARMLAND)
+    g.me.use_wait = 0
+    use_once(mut g, core.item.SEEDS, 2, -1.57)
+    assert g.me.slots[0].n == 1 && g.grid.get(24, 11, 24) == core.block.WHEAT
+    g.pop_block(24, 11, 24, 0)
+    assert g.drops.len() == 1 && g.drops[0].s.id == core.item.SEEDS
+    put_block(mut g, 24, 11, 24, core.block.RIPE)
+    g.pop_block(24, 11, 24, 0)
+    assert g.drops.len() == 3 && g.drops[1].s.id == core.item.WHEAT && g.drops[2].s.n >= 1 && g.drops[2].s.n <= 4
+    let grid: [u8; 9] = [0, 0, 0, 0, 0, 0, core.item.WHEAT, core.item.WHEAT, core.item.WHEAT]
+    assert craft(grid) == core.item.Stack { id: core.item.BREAD, n: 1 }
+    assert core.item.food(core.item.BREAD).0 == 5
+}

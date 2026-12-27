@@ -31,8 +31,7 @@ fn sane(p: Vec3) -> bool { p.x.abs() < 30000000.0 && p.z.abs() < 30000000.0 && p
 
 fn unpack(w: u32) -> core.item.Stack {
     let s = core.item.Stack { id: w.to_u8(), n: (w >> 8).to_u8(), dmg: (w >> 16).to_u16() }
-    let known = (s.id > 0 && s.id < core.block.COUNT) || (s.id >= 64 && s.id <= core.item.LAST) || core.item.wears(s.id)
-    if !known || s.n == 0 || s.n > core.item.max_stack(s.id) { core.item.Stack {} } else { s }
+    if !core.item.exists(s.id) || s.n == 0 || s.n > core.item.max_stack(s.id) { core.item.Stack {} } else { s }
 }
 
 /// Returns the number of words written.
@@ -228,13 +227,13 @@ pub fn Game.next_save(mut g: Game, mut cells: [u8], mut out: [u8]) -> Option<(i3
     .None
 }
 
-/// Wake flowing water, loose sand, leaves and saplings after loading an edited chunk.
+/// Wake flowing water, loose sand and all that grows after loading an edited chunk.
 pub fn Game.wake_chunk(mut g: Game, cx: i32, cz: i32) {
     for z in 0..16i32 {
         for x in 0..16i32 {
             for y in 1..world.H {
                 let b = g.grid.get(cx * 16 + x, y, cz * 16 + z)
-                if (core.block.is_water(b) && b != core.block.WATER) || core.block.falls(b) || b == core.block.LEAVES || b == core.block.SAPLING { g.touch(cx * 16 + x, y, cz * 16 + z) }
+                if (core.block.is_water(b) && b != core.block.WATER) || core.block.falls(b) || b == core.block.LEAVES || b == core.block.SAPLING || core.block.is_farmland(b) || core.block.is_wheat(b) { g.touch(cx * 16 + x, y, cz * 16 + z) }
             }
         }
     }

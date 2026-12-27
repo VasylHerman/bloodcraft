@@ -1,0 +1,87 @@
+/// Farmland and wheat, as in docs/spec/farming.md. Runs from the block update queue.
+namespace sim
+
+const WATER_REACH: i32 = 4
+
+/// Queue the next check of a cell.
+pub fn Game.tend(mut g: Game, x: i32, y: i32, z: i32) {
+    let wait = 1000 + g.rng.below(731).to_u64()
+    g.updates.push(g.grid, x, y, z, g.time + wait)
+}
+
+/// Unloaded cells count as water, so edges do not dry out.
+priv fn near_water(g: world.Grid, x: i32, y: i32, z: i32) -> bool {
+    for dy in 0..=1i32 {
+        for dz in -WATER_REACH..=WATER_REACH {
+            for dx in -WATER_REACH..=WATER_REACH {
+                let b = g.get(x + dx, y + dy, z + dz)
+                if core.block.is_water(b) || b == core.block.VOID { return true }
+            }
+        }
+    }
+    false
+}
+
+pub fn Game.is_covered(g: Game, x: i32, y: i32, z: i32) -> bool { core.block.is_solid(g.grid.get(x, y + 1, z)) }
+
+pub fn Game.till(mut g: Game, h: Hit, b: u8) {
+    if b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS { return }
+    if h.face == 2 || g.grid.get(h.x, h.y + 1, h.z) != core.block.AIR { return }
+    let to = if near_water(g.grid, h.x, h.y, h.z) { core.block.FARMLAND + 1 } else { core.block.FARMLAND }
+    if !g.set_block(h.x, h.y, h.z, to) { return }
+    g.sound(SND_PLACE, 1, g.me.body.pos)
+    g.wear(1)
+}
+
+/// The current player landed after `me.fall` blocks.
+pub fn Game.trample(mut g: Game) {
+    if g.guest { return }
+    let p = g.me.body.pos
+    let (x, y, z) = (cell_of(p.x), cell_of(p.y - 0.1), cell_of(p.z))
+    if !core.block.is_farmland(g.grid.get(x, y, z)) || g.rng.unit() >= g.me.fall - 0.5 { return }
+    let _ = g.set_block(x, y, z, core.block.DIRT)
+}
+
+pub fn Game.weather(mut g: Game, x: i32, y: i32, z: i32, b: u8) {
+    let to = b
+    if g.is_covered(x, y, z) {
+        to = core.block.DIRT
+    } else if near_water(g.grid, x, y, z) {
+        to = core.block.FARMLAND + 1
+    } else if b != core.block.FARMLAND {
+        to = core.block.FARMLAND
+    } else if !core.block.is_wheat(g.grid.get(x, y + 1, z)) {
+        to = core.block.DIRT
+    }
+    let _ = g.set_block(x, y, z, to)
+    if core.block.is_farmland(to) { g.tend(x, y, z) }
+}
+
+/// How well wheat at a cell does: up to 10.
+pub fn vigour(g: world.Grid, x: i32, y: i32, z: i32) -> f64 {
+    let sum: f64 = 0.0
+    for dz in -1..=1i32 {
+        for dx in -1..=1i32 {
+            let f = g.get(x + dx, y - 1, z + dz)
+            if !core.block.is_farmland(f) { continue }
+            let wet = f != core.block.FARMLAND
+            sum += if dx == 0 && dz == 0 { if wet { 4.0 } else { 2.0 } } else if wet { 0.75 } else { 0.25 }
+        }
+    }
+    let along = core.block.is_wheat(g.get(x - 1, y, z)) || core.block.is_wheat(g.get(x + 1, y, z))
+    let across = core.block.is_wheat(g.get(x, y, z - 1)) || core.block.is_wheat(g.get(x, y, z + 1))
+    let corner = false
+    for (dx, dz) in [(-1i32, -1i32), (1, -1), (-1, 1), (1, 1)] { if core.block.is_wheat(g.get(x + dx, y, z + dz)) { corner = true } }
+    if (along && across) || corner { sum / 2.0 } else { sum }
+}
+
+pub fn Game.ripen(mut g: Game, x: i32, y: i32, z: i32, b: u8) {
+    if !supported(g.grid, b, x, y, z) {
+        g.pop_block(x, y, z, 0)
+        return
+    }
+    if b == core.block.RIPE { return }
+    let odds = (25.0 / vigour(g.grid, x, y, z)).to_u32() + 1
+    if g.internal_light(x, y, z) >= 9.0 && g.rng.below(odds) == 0 { let _ = g.set_block(x, y, z, b + 1) }
+    g.tend(x, y, z)
+}

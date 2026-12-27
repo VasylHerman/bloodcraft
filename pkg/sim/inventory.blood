@@ -44,8 +44,10 @@ const S: u8 = core.item.STICK
 const W: u8 = core.block.WOOL
 const C: u8 = core.block.COBBLE
 const I: u8 = core.item.IRON
+const G: u8 = core.item.WHEAT
 
-const RECIPES: [Recipe; 10] = [
+const RECIPES: [Recipe; 11] = [
+    Recipe { w: 3, h: 1, cells: [G, G, G, 0, 0, 0, 0, 0, 0], out: core.item.BREAD, n: 1 },
     Recipe { w: 3, h: 2, cells: [I, 0, I, 0, I, 0, 0, 0, 0], out: core.item.BUCKET, n: 1 },
     Recipe { w: 2, h: 3, cells: [P, P, P, P, P, P, 0, 0, 0], out: core.block.DOOR, n: 3 },
     Recipe { w: 3, h: 2, cells: [W, W, W, P, P, P, 0, 0, 0], out: core.block.BED, n: 1 },
@@ -60,12 +62,13 @@ const RECIPES: [Recipe; 10] = [
 
 const MATERIALS: [u8; 5] = [core.block.PLANKS, core.block.COBBLE, core.item.IRON, core.item.GOLD, core.item.DIAMOND]
 
-/// Tool patterns with 1 for the material: pickaxe, shovel, axe, sword.
-const TOOLS: [Recipe; 4] = [
+/// Tool patterns with 1 for the material: pickaxe, shovel, axe, sword, hoe.
+const TOOLS: [Recipe; 5] = [
     Recipe { w: 3, h: 3, cells: [1, 1, 1, 0, S, 0, 0, S, 0], out: 0, n: 1 },
     Recipe { w: 1, h: 3, cells: [1, S, S, 0, 0, 0, 0, 0, 0], out: 1, n: 1 },
     Recipe { w: 2, h: 3, cells: [1, 1, 1, S, 0, S, 0, 0, 0], out: 2, n: 1 },
     Recipe { w: 1, h: 3, cells: [1, 1, S, 0, 0, 0, 0, 0, 0], out: 3, n: 1 },
+    Recipe { w: 2, h: 3, cells: [1, 1, 0, S, 0, S, 0, 0, 0], out: core.block.HOE, n: 1 },
 ]
 
 /// Armour patterns with 1 for the material, head to feet.
@@ -111,7 +114,7 @@ pub fn craft(grid: [u8; 9]) -> core.item.Stack {
     for r in RECIPES { if matches(r, grid, x0, y0, w, h, 1) { return core.item.Stack { id: r.out, n: r.n } } }
     for t in 0..5u64 {
         for r in TOOLS {
-            if matches(r, grid, x0, y0, w, h, MATERIALS[t]) { return core.item.Stack { id: core.item.TOOL + t.to_u8() * 4 + r.out, n: 1 } }
+            if matches(r, grid, x0, y0, w, h, MATERIALS[t]) { return core.item.Stack { id: core.item.tool(t.to_u8(), r.out), n: 1 } }
         }
     }
     for t in 0..3u64 {
