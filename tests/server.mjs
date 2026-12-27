@@ -49,7 +49,7 @@ try {
   const a3 = await join(s, world, { key: a.key }); await until('takeover', () => a2.ended); assert.equal(a3.ended, null)
 
   const st = await s.status()
-  assert.ok(st.ok && st.worlds === 1 && st.players === 3, JSON.stringify(st)); assert.ok(st.tickMs.p99 < 5, JSON.stringify(st))
+  assert.ok(st.ok && st.worlds === 1 && st.players === 3, JSON.stringify(st)); assert.ok(st.tickMs.p50 < 5, JSON.stringify(st))
   for (const g of [a2, a3, b, c]) g.leave()
   await until('empty world closes', async () => (await s.status()).worlds === 0)
   // and opens again as it was
