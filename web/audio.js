@@ -43,6 +43,7 @@ export function createAudio() {
     11: (v) => { hiss(v * 0.7, 0.09, 500); tone(v * 0.5, 0.09, 150, 70) },
     12: (v) => { hiss(v * 0.6, 0.1, 2800, 2); tone(v * 0.3, 0.12, 900, 300, 'square') },
     15: (v) => { for (let i = 0; i < 4; i++) tone(v * 0.25, 0.11, 430, i & 1 ? 390 : 460, 'sawtooth', i * 0.09) },
+    16: (v) => { for (const t of [0, 0.17]) { hiss(v * 0.9, 0.09, 420, 1, t); tone(v * 0.6, 0.12, 210, 95, 'triangle', t) } },
     14: (v, open) => { tone(v * 0.15, 0.16, open ? 320 : 420, open ? 460 : 300, 'sawtooth'); hiss(v * 0.7, 0.1, 600, 1.5, 0.1); tone(v * 0.4, 0.08, 160, 80, 'sine', 0.1) },
   }
   return {

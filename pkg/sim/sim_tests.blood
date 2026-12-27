@@ -339,6 +339,50 @@ test "double doors mirror" {
     }
 }
 
+test "zombies bang on doors" {
+    // panel at the far edge of its cell, then at the near one
+    for near_side in [false, true] {
+        let g = doorway()
+        g.time = 18000
+        g.body.pos.z = if near_side { 17.5 } else { 23.5 }
+        let from = Vec3 { x: 24.5, y: 11.0, z: if near_side { 23.5 } else { 17.5 } }
+        g.mobs.push(Mob.new(ZOMBIE, from))
+        let knocks: u32 = 0
+        let broke: u32 = 0
+        for t in 0..12000u32 {
+            g.mobs.truncate(1)
+            g.time = 18000
+            g.health = 20.0
+            g.body.pos.z = if near_side { 17.5 } else { 23.5 }
+            g.events.clear()
+            g.tick()
+            for e in g.events { if e & 255 == SND_BANG { knocks += 1 } }
+            if t < 230 { assert core.block.is_shut(g.grid.get(24, 11, 20)) }
+            if g.grid.get(24, 11, 20) == core.block.AIR {
+                broke = t
+                break
+            }
+        }
+        assert broke >= 240 && knocks >= 10 && g.grid.get(24, 12, 20) == core.block.AIR
+        for d in g.drops { assert d.s.id != core.block.DOOR }
+    }
+}
+
+test "zombies leave doors alone when there is another way" {
+    let g = doorway()
+    for x in 26..28i32 { for y in 11..15i32 { put_block(mut g, x, y, 20, core.block.AIR) } }
+    g.time = 18000
+    g.body.pos.z = 23.5
+    g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 24.5, y: 11.0, z: 17.5 }))
+    for _ in 0..200u32 {
+        g.mobs.truncate(1)
+        g.events.clear()
+        g.tick()
+        for e in g.events { assert e & 255 != SND_BANG }
+    }
+    assert g.health < 20.0
+}
+
 test "doors survive a save" {
     let g = doorway()
     g.swing_door(24, 11, 20)
@@ -690,7 +734,7 @@ test "day length and darkness" {
 test "path goes round a wall" {
     let g = arena()
     for z in 16..30i32 { for y in 11..14i32 { put_block(mut g, 26, y, z, core.block.STONE) } }
-    let p = g.paths.find(g.grid, Cell { x: 24, y: 11, z: 28 }, Cell { x: 28, y: 11, z: 28 })
+    let p = g.paths.find(g.grid, Cell { x: 24, y: 11, z: 28 }, Cell { x: 28, y: 11, z: 28 }, false)
     assert p.len == 8
     for i in 0..p.len { assert standable(g.grid, p.cells[i].x, p.cells[i].y, p.cells[i].z) }
     assert p.cells[7] == Cell { x: 28, y: 11, z: 28 }

@@ -29,6 +29,7 @@ pub const SND_SNAP: u32 = 12
 pub const NOTICE: u32 = 13
 pub const SND_DOOR: u32 = 14
 pub const SND_SHEEP: u32 = 15
+pub const SND_BANG: u32 = 16
 pub const NOTE_DAY: u32 = 1
 pub const NOTE_DANGER: u32 = 2
 pub const NOTE_NO_BED: u32 = 3
@@ -154,7 +155,7 @@ pub fn darkness(time: u64) -> f64 {
 pub fn Game.sound(mut g: Game, kind: u32, arg: u32, at: Vec3) {
     let e = g.body.pos
     let d = ((at.x - e.x) * (at.x - e.x) + (at.y - e.y) * (at.y - e.y) + (at.z - e.z) * (at.z - e.z)).sqrt()
-    let range: f64 = if kind == SND_ZOMBIE { 24.0 } else { 16.0 }
+    let range: f64 = if kind == SND_ZOMBIE || kind == SND_BANG { 24.0 } else { 16.0 }
     if d > range || g.events.len() >= 256 { return }
     let side = ((at.x - e.x) * g.yaw.cos() - (at.z - e.z) * g.yaw.sin()) / std.f64.max(d, 1.0)
     let pan = (128.0 + std.f64.clamp(side, -1.0, 1.0) * 127.0).to_u32()

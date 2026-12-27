@@ -8,6 +8,7 @@ pub const SHEEP: u8 = 2
 const MAX_TAME: u64 = 8
 const MAX_ZOMBIES: u64 = 12
 pub const DYING: u32 = 16
+const BREAK_TICKS: u32 = 240
 
 @derive(Copy)
 pub struct Mob {
@@ -29,6 +30,8 @@ pub struct Mob {
     think: u32 = 0
     cooldown: u32 = 0
     groan: u32 = 0
+    /// Ticks spent at a shut door.
+    bang: u32 = 0
     stride: f64 = 0.0
 }
 
@@ -119,6 +122,15 @@ pub fn Game.tick_mobs(mut g: Game) {
 
 priv fn feet(p: Vec3) -> Cell { Cell { x: cell_of(p.x), y: cell_of(p.y + 0.2), z: cell_of(p.z) } }
 
+/// A shut door in the way: in this cell, or the next one on the path.
+priv fn door_ahead(g: world.Grid, m: Mob) -> Option<Cell> {
+    let a = feet(m.body.pos)
+    if core.block.is_shut(g.get(a.x, a.y, a.z)) { return .Some(a) }
+    if m.path.at >= m.path.len { return .None }
+    let b = m.path.cells[m.path.at]
+    if (b.x - a.x).abs() + (b.z - a.z).abs() <= 1 && core.block.is_shut(g.get(b.x, b.y, b.z)) { .Some(b) } else { .None }
+}
+
 /// Pick a path: at the player, away from a threat, or nowhere special.
 priv fn Game.plan(mut g: Game, mut m: Mob, chase: bool) {
     let a = feet(m.body.pos)
@@ -131,7 +143,7 @@ priv fn Game.plan(mut g: Game, mut m: Mob, chase: bool) {
         to.z += g.rng.below(17).to_i32() - 8
         m.think = if m.panic > 0 { 20 } else { 80 + g.rng.below(160) }
     }
-    m.path = g.paths.find(g.grid, a, to)
+    m.path = g.paths.find(g.grid, a, to, chase)
 }
 
 priv fn Game.mob_step(mut g: Game, i: u64) {
@@ -177,7 +189,7 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
         while turn > std.f64.PI { turn -= std.f64.PI * 2.0 }
         while turn < -std.f64.PI { turn += std.f64.PI * 2.0 }
         m.yaw += std.f64.clamp(turn, -0.35, 0.35)
-        if was && (climb || m.body.blocked) { m.body.vel.y = 0.42 }
+        if was && (climb || (m.body.blocked && m.bang == 0)) { m.body.vel.y = 0.42 }
     }
     if m.body.in_water { m.body.vel.y += 0.04 }
     m.body.advance(g.grid)
@@ -190,6 +202,10 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
     if m.body.on_ground { m.stride += moved }
     let step = m.stride > 1.6
     if step { m.stride = 0.0 }
+    let door: Option<Cell> = if chase && m.dying == 0 { door_ahead(g.grid, m) } else { .None }
+    if door is .None { m.bang = 0 } else if m.body.blocked { m.bang += 1 }
+    let bang = m.bang
+    if bang >= BREAK_TICKS { m.bang = 0 }
     let spotted = chase && near < 18.0 && m.groan == 0 && m.dying == 0
     if spotted { m.groan = 60 + g.rng.below(41) }
     g.mobs[i] = m
@@ -200,6 +216,14 @@ priv fn Game.mob_step(mut g: Game, i: u64) {
         if under != core.block.AIR { g.sound(SND_STEP, material(under), m.body.pos) }
     }
     if spotted { g.sound(SND_ZOMBIE, 0, p) }
+    if door is .Some(c) && m.body.blocked {
+        if bang % 20 == 1 { g.sound(SND_BANG, 0, p) }
+        if bang >= BREAK_TICKS && g.rng.below(10) == 0 {
+            let _ = g.set_block(c.x, c.y, c.z, core.block.AIR)
+            g.remove_door_half(c.x, c.y, c.z)
+            g.sound(SND_BREAK, 2, p)
+        }
+    }
     if m.kind == ZOMBIE {
         if chase && near < 1.3 && q.y < p.y + 2.0 && p.y < q.y + 2.0 && m.cooldown == 0 && !door_between(g.grid, p, q) {
             g.mobs[i].cooldown = 20
