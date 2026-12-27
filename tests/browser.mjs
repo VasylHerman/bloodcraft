@@ -9,11 +9,26 @@ const base = `http://localhost:${s.address().port}/`
 const ctx = await b.newContext({ viewport: { width: 800, height: 600 } })
 const p = await ctx.newPage()
 p.on('pageerror', e => errors.push(e.message))
+await p.addInitScript(() => {
+  window.seen = []
+  for (const t of ['focus', 'blur', 'mousedown', 'mouseup']) addEventListener(t, () => seen.push([Math.round(performance.now()), t]), true)
+  for (const t of ['pointerlockchange', 'pointerlockerror', 'visibilitychange']) document.addEventListener(t, () => seen.push([Math.round(performance.now()), t]))
+})
 const ready = async (page) => {
   await page.waitForSelector('body[data-ready],body[data-error]', { timeout: 30000 })
   assert.equal(await page.evaluate(() => document.body.dataset.error), undefined)
 }
-const until = (page, f, arg) => page.waitForFunction(f, arg, { timeout: 15000 })
+const until = async (page, f, arg) => {
+  try { return await page.waitForFunction(f, arg, { timeout: 15000 }) } catch (e) {
+    console.error('browser: timed out on', String(f), JSON.stringify(await page.evaluate(() => window.game && {
+      hud: [...game.hud()].slice(0, 20), time: game.hud()[95], view: [...game.view().slice(0, 5)],
+      buttons: game.input.buttons, pitch: game.input.pitch, screen: { ...document.body.dataset },
+      focus: document.hasFocus(), locked: !!document.pointerLockElement, events: window.seen,
+    })))
+    await page.screenshot({ path: 'test-results/timeout.png' })
+    throw e
+  }
+}
 
 // menu makes a world
 await p.goto(base)
