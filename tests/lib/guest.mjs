@@ -1,11 +1,13 @@
 // A player without a screen: the page's module and connection, driven by a test.
 import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { open } from '../../web/wasm.js'
 import { createNet } from '../../web/net.js'
 
 const root = new URL('../../', import.meta.url).pathname
-export const module = new WebAssembly.Module(readFileSync(`${root}web/game.wasm`))
+const wasm = readFileSync(`${root}web/game.wasm`)
+export const module = new WebAssembly.Module(wasm), version = createHash('sha256').update(wasm).digest('hex').slice(0, 16)
 export const sleep = (ms) => new Promise(ok => setTimeout(ok, ms))
 export async function until(what, f, ms = 8000) { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw Error(`timed out: ${what}`); await sleep(20) } }
 
@@ -21,9 +23,9 @@ export async function startServer(env = {}) {
 
 export const newKey = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex')
 
-export async function join(server, world, { name = 'Tester', key = newKey(), radius = 3 } = {}) {
+export async function join(server, world, { name = 'Tester', key = newKey(), radius = 3, v = version } = {}) {
   const g = { key, name, buttons: 0, pressed: 0, yaw: 0, pitch: 0, selected: 0, seq: 0, names: [], events: [], ended: null, downs: 0, maxOff: 0, off: [] }
-  const net = g.net = createNet({ url: server.url.replace('http', 'ws') + '/api/play', hello: { world, key, name }, onDown: () => { g.downs++ }, onEnd: (why) => { g.ended = why } })
+  const net = g.net = createNet({ url: server.url.replace('http', 'ws') + '/api/play', hello: { v, world, key, name }, onDown: () => { g.downs++ }, onEnd: (why) => { g.ended = why } })
   const w = g.w = open(module), e = w.e, at = w.alloc(8), cells = w.alloc(32768), enc = w.alloc(34825), st = w.alloc(32768 * 4), view = w.alloc(96), hud = w.alloc(416), boxes = w.alloc(512 * 64), ev = w.alloc(1024), fr = w.alloc(256)
   let first; const ready = new Promise(ok => { first = ok })
   const eye = () => { e.bc_frame(g.h, 1, view, 12, hud, 104, boxes, 512 * 16); return [...w.view('f64', view, 3)] }

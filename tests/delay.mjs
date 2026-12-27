@@ -10,7 +10,7 @@ class Slow {
     s.onopen = () => later(() => this.onopen?.()); s.onmessage = (e) => later(() => this.onmessage?.(e)); s.onclose = (e) => { live.delete(this); later(() => this.onclose?.(e)) }
   }
   // in order, like the real thing
-  later() { let last = 0; return (f) => { last = Math.max(last, performance.now() + 85 + Math.random() * 30); setTimeout(f, last - performance.now()) } }
+  later() { let last = 0; const q = []; return (f) => { q.push(f); last = Math.max(last, performance.now() + 85 + Math.random() * 30); setTimeout(() => q.shift()(), last - performance.now()) } }
   send(m) { this.out(() => { if (this.s.readyState === 1) this.s.send(m) }) }
   close(c) { this.s.close(c) }
   get readyState() { return this.s.readyState } get bufferedAmount() { return 0 } set binaryType(_) {}

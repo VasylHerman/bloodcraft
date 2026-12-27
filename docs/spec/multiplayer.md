@@ -70,3 +70,10 @@ There are no database backups.
 | Leaving with a full hand | what was held comes back on return | tests/shared.mjs |
 | Sleeping alone | the screen stays dark and says the others are awaited; jump gets up | tests/shared.mjs |
 | Death | things drop for anybody to take; the dead are not drawn; waking is at their own bed | tests/shared.mjs |
+
+## On the host
+
+`scripts/publish.sh` sends the page and `deploy/server` to the Mac host. The server is one container: not root,
+read-only, 768 MB and 2 cores at most, reachable only through Caddy at `/api/`. It has its own database and login in
+the shared Postgres (8 connections at most), kept in `server/.env` on the host. `/api/status` shows worlds, players,
+tick times and the age of the oldest save. A page of another version is told to reload.

@@ -6,7 +6,8 @@ const env = process.env, TICK = 50, SAVE_MS = Number(env.SAVE_MS ?? 10000)
 const MAX = { sockets: 40, perIp: 8, open: 6, worlds: 500, newPerHour: 10, burst: 900, rate: 80, buffered: 2 << 20 }
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 const hash = (s) => new Bun.CryptoHasher('sha256').update(s).digest('hex')
-const module = await WebAssembly.compile(await Bun.file(new URL('../web/game.wasm', import.meta.url)).arrayBuffer())
+const wasm = await Bun.file(new URL('../web/game.wasm', import.meta.url)).arrayBuffer(), version = hash(wasm).slice(0, 16)
+const module = await WebAssembly.compile(wasm)
 
 let store
 for (let i = 0; !store; i++) {
@@ -20,6 +21,7 @@ let stopping = false, late = 0
 
 async function enter(peer, m) {
   if (m?.t !== 'hello' || typeof m.world !== 'string' || typeof m.key !== 'string' || !/^[\w-]{22}$/.test(m.world) || !/^[0-9a-f]{32}$/.test(m.key)) return peer.close(4000, 'This page is out of date. Reload it.')
+  if (m.v !== version) return peer.close(4007, 'The game was updated. Reload the page.')
   peer.key = hash(m.key)
   peer.name = String(m.name ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 16) || 'Player'
   const row = await store.find(hash(m.world))
@@ -108,7 +110,7 @@ async function status() {
   return {
     ok: !stopping && all.every(w => !w.saveError), up: Math.round((Date.now() - started) / 1000), worlds: all.length, players: all.reduce((n, w) => n + w.players.size, 0),
     tickMs: { p50: q(ticks, 0.5), p99: q(ticks, 0.99), max: q(ticks, 1) }, loadMs: q(all.flatMap(w => w.loads), 1), lateTicks: late,
-    oldestSave: all.length ? Math.round((Date.now() - Math.min(...all.map(w => w.savedAt))) / 1000) : 0, saving: all.every(w => !w.saveError), memoryMb: Math.round(process.memoryUsage.rss() / 1048576),
+    version, oldestSave: all.length ? Math.round((Date.now() - Math.min(...all.map(w => w.savedAt))) / 1000) : 0, saving: all.every(w => !w.saveError), memoryMb: Math.round(process.memoryUsage.rss() / 1048576),
   }
 }
 

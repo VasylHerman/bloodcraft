@@ -7,6 +7,7 @@ try {
   const world = await s.create(1)
   assert.match(world, /^[\w-]{22}$/)
   assert.match((await join(s, 'A'.repeat(22))).ended, /no world/)
+  assert.match((await join(s, world, { v: 'old' })).ended, /updated/)
   const a = await join(s, world, { name: '  Ann\u0000\n Lee ' }), b = await join(s, world, { name: 'Bo' })
   await until('names', () => a.names[1] === 'Bo'); assert.deepEqual(b.names.slice(0, 2), ['Ann Lee', 'Bo'])
   await until('sight', () => a.friends().length === 1 && b.friends().length === 1)

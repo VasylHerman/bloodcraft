@@ -76,9 +76,12 @@ function shared() { try { return JSON.parse(remember('bloodcraft-shared') ?? '[]
 async function visit(world) {
   let key = remember('bloodcraft-me')
   if (!/^[0-9a-f]{32}$/.test(key ?? '')) { key = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); remember('bloodcraft-me', key) }
+  // page and server must run the same module
+  const sum = await crypto.subtle?.digest('SHA-256', await (await fetch('game.wasm')).arrayBuffer())
+  const v = sum && [...new Uint8Array(sum, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join('')
   $('kept').textContent = 'The shared world keeps your things.'; $('again').textContent = 'Join again'
   const net = createNet({
-    url: new URL('api/play', location.href.replace(/^http/, 'ws').split('#')[0]).href, hello: { world, key, name: settings.name },
+    url: new URL('api/play', location.href.replace(/^http/, 'ws').split('#')[0]).href, hello: { v, world, key, name: settings.name },
     onDown: (why) => { $('line').textContent = why; $('line').hidden = false }, onEnd: (why) => fail(Error(why)),
   })
   const seed = await new Promise((ok) => net.peek(ok))
