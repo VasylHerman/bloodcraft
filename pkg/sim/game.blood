@@ -122,7 +122,7 @@ priv fn build(seed: u32, radius: i32, move grid: world.Grid) -> Game {
         home: spawn,
         furnaces: [],
         chests: [],
-        drops: Vec.with_capacity<Drop>(256),
+        drops: Vec.with_capacity<Drop>(MAX_DROPS),
         mobs: Vec.with_capacity<Mob>(128),
         paths: Pathfinder.new(),
         links: [],
@@ -252,20 +252,24 @@ pub fn Game.tick_drops(mut g: Game) {
     for i in 0..n {
         let d = g.drops[i]
         d.prev = d.body.pos
+        // waits for somebody to come near
+        if !g.grid.is_loaded(cell_of(d.body.pos.x) >> 4, cell_of(d.body.pos.z) >> 4) {
+            g.drops[keep] = d
+            keep += 1
+            continue
+        }
         d.age += 1
         if d.delay > 0 { d.delay -= 1 }
         let p = d.body.pos
-        if g.grid.get(cell_of(p.x), cell_of(p.y), cell_of(p.z)) != core.block.VOID {
-            if collides(g.grid, p, d.body.half, d.body.height) {
-                d.body.pos.y += 0.1
-            } else {
-                d.body.vel.y = if d.body.in_water { std.f64.min(d.body.vel.y + 0.01, 0.06) } else { d.body.vel.y - 0.04 }
-                d.body.advance(g.grid)
-                let k: f64 = if d.body.in_water { 0.8 } else if d.body.on_ground { 0.588 } else { 0.98 }
-                d.body.vel.x *= k
-                d.body.vel.y *= 0.98
-                d.body.vel.z *= k
-            }
+        if collides(g.grid, p, d.body.half, d.body.height) {
+            d.body.pos.y += 0.1
+        } else {
+            d.body.vel.y = if d.body.in_water { std.f64.min(d.body.vel.y + 0.01, 0.06) } else { d.body.vel.y - 0.04 }
+            d.body.advance(g.grid)
+            let k: f64 = if d.body.in_water { 0.8 } else if d.body.on_ground { 0.588 } else { 0.98 }
+            d.body.vel.x *= k
+            d.body.vel.y *= 0.98
+            d.body.vel.z *= k
         }
         if d.delay == 0 {
             for i in 0..g.players.len() {
@@ -280,12 +284,7 @@ pub fn Game.tick_drops(mut g: Game) {
                 if s.n < had { g.sound(SND_PICKUP, 0, q) }
             }
         }
-        let far = true
-        for i in 0..g.players.len() {
-            let q = g.body_of(i).pos
-            if g.is_here(i) && (d.body.pos.x - q.x).abs() <= 72.0 && (d.body.pos.z - q.z).abs() <= 72.0 { far = false }
-        }
-        if d.s.n == 0 || d.age > 6000 || d.body.pos.y < -8.0 || far { continue }
+        if d.s.n == 0 || d.age > 6000 || d.body.pos.y < -8.0 { continue }
         g.drops[keep] = d
         keep += 1
     }
@@ -293,9 +292,16 @@ pub fn Game.tick_drops(mut g: Game) {
 }
 
 pub fn Game.drop_at(mut g: Game, at: Vec3, vel: Vec3, s: core.item.Stack, delay: u32) {
-    if s.n == 0 || g.drops.len() >= 256 { return }
+    if s.n == 0 { return }
     let id = g.number()
-    g.drops.push(Drop { id, body: Body { pos: at, vel, half: 0.125, height: 0.25 }, prev: at, s, delay })
+    let d = Drop { id, body: Body { pos: at, vel, half: 0.125, height: 0.25 }, prev: at, s, delay }
+    if g.drops.len() < MAX_DROPS {
+        g.drops.push(d)
+        return
+    }
+    let oldest: u64 = 0
+    for i in 1..MAX_DROPS { if g.drops[i].age > g.drops[oldest].age { oldest = i } }
+    g.drops[oldest] = d
 }
 
 /// A name for a mob or a drop that no other one near it has.

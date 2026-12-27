@@ -20,8 +20,9 @@ the server are our own design and claim no likeness.
 | Leaving | the held item goes back to the inventory | guess | leaving frees the place and drops nothing held |
 | Hurting players | off: clicks pass through other players | our own choice | - |
 
-Gaps: other players do not push each other, do not show armour or the item in hand, and items on the ground
-vanish when every player still in the world is more than 72 blocks away.
+| Looks | armour, the item in hand and lying in bed show on other players | recalled | guests see gear and sleepers |
+
+Gaps: other players do not push each other. Sneaking, eating and looking up or down do not show on them.
 
 ## Chunks
 

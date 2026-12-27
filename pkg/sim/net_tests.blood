@@ -188,3 +188,39 @@ test "a player comes back as they left" {
     assert s.me.body.pos == at && s.me.health == 7.5 && s.me.slots[4].dmg == 9 && s.me.slots[0].n == 5 && s.me.held.n == 0
     assert s.me.slots[WORN].id == core.item.ARMOR && s.me.bed is .Some(_) && !s.load_player(3, w)
 }
+
+test "guests see gear and sleepers" {
+    let s = server(2)
+    let v = visitor()
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    s.focus(1)
+    s.me.slots[0] = core.item.Stack { id: core.item.TOOL, n: 1 }
+    s.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR + 8, n: 1 }
+    s.me.slots[WORN + 3] = core.item.Stack { id: core.item.ARMOR + 3, n: 1 }
+    s.start()
+    s.finish()
+    s.mobs.clear()
+    let n = s.snapshot(0, mut out)
+    assert v.apply(out[0..n]) && v.mobs.len() == 1
+    assert v.mobs[0].gear == core.item.TOOL.to_u32() | (3 << 8) | (1 << 14)
+    let boxes = Vec.filled<f32>(64 * BOX, 0.0)
+    // six for the body, a helmet, two boots and the pickaxe
+    assert v.boxes(1.0, { _ => 0 }, mut boxes) == 10
+    // foot at 20, head at 21
+    put_block(mut s, 20, 11, 20, core.block.BED + 2)
+    put_block(mut s, 21, 11, 20, core.block.BED + 3)
+    for half in 20..=21i32 {
+        s.focus(1)
+        s.me.bed = .Some(Cell { x: half, y: 11, z: 20 })
+        s.me.sleep = 1
+        n = s.snapshot(0, mut out)
+        assert v.apply(out[0..n])
+        let m = v.mobs[0]
+        assert m.gear & LYING != 0 && away(m.goal, Vec3 { x: 21.0, y: 11.5625, z: 20.5 }) < 0.01
+        assert near(facing(m.goal_yaw, 0.0).x, -1.0, 0.001)
+        s.focus(1)
+        s.me.sleep = 0
+        n = s.snapshot(0, mut out)
+        assert v.apply(out[0..n]) && v.mobs[0].gear & LYING == 0
+    }
+}

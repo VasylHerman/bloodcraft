@@ -155,3 +155,15 @@ test "leaving frees the place and drops nothing held" {
     while g.join() is .Some(_) { n += 1 }
     assert n == MAX_PLAYERS && g.me.slots[0].n == 0
 }
+
+test "far drops wait" {
+    let g = pair()
+    let apple = core.item.Stack { id: core.item.APPLE, n: 1 }
+    g.drop_at(Vec3 { x: 900.5, y: 30.0, z: 0.5 }, Vec3 {}, apple, 0)
+    g.drop_at(Vec3 { x: 30.5, y: 11.0, z: 30.5 }, Vec3 {}, apple, 0)
+    g.drops[1].age = 5990
+    for _ in 0..20u32 { round(mut g) }
+    assert g.drops.len() == 1 && g.drops[0].age == 0 && g.drops[0].body.pos.y == 30.0
+    for i in 0..MAX_DROPS { g.drop_at(Vec3 { x: 900.5, y: 30.0, z: i.to_f64() }, Vec3 {}, apple, 0) }
+    assert g.drops.len() == MAX_DROPS
+}

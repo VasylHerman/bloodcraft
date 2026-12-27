@@ -8,5 +8,5 @@
 | Duration | 100 ticks, then sunrise; damage, jump or sneak wakes the player | recalled | sleeping skips the night |
 | Respawn | beside the last bed used, or at the world spawn if it is gone | recalled | respawning at a bed |
 
-Gaps: beds can be walked through. The player is not drawn lying down. Furnaces and hunger do not
+Gaps: beds can be walked through. The sleeper's own view stays upright. Furnaces and hunger do not
 advance over the skipped night.

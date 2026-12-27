@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 110
+pub const TILES: u32 = 116
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -164,6 +164,8 @@ pub const CRACK_TILES: u32 = 68
 pub const CHEST_TILES: u32 = 72
 /// Another player: face, head, trousers, then a shirt for each of four.
 pub const FRIEND_TILES: u32 = 103
+/// Worn armour: iron, gold, diamond, then the same as helmet fronts.
+pub const PLATE_TILES: u32 = 110
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
@@ -212,6 +214,12 @@ priv fn friend_tile(k: u32, x: i32, y: i32) -> u32 {
     if k == 2 { return hex(if y > 13 { 0x3a2a1c } else { 0x4c4c58 }, s) }
     let c: [u32; 4] = [0xc4552d, 0x3f8f4f, 0x7a4fb0, 0xd0a030]
     hex(c[(k - 3).to_u64()], if y < 2 || x == 7 { 185 } else { s })
+}
+
+priv fn plate_tile(k: u32, x: i32, y: i32) -> u32 {
+    if k > 2 && y > 1 && y < 10 && x > 2 && x < 13 { return 0 }
+    let edge = x == 0 || x == 15 || y == 0 || y == 15 || (k > 2 && y == 10)
+    hex(metal((k % 3 + 2).to_u64()), if edge { 165 } else { 215 + rnd(48 + k, x, y) / 8 })
 }
 
 priv fn sheep_tile(k: u32, x: i32, y: i32) -> u32 {
@@ -280,6 +288,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
     if t < TOOL_TILES { return item_tile((t - ITEM_TILES + 64).to_u8(), x, y) }
     if t < SKIN_TILES { return tool_tile((t - TOOL_TILES).to_u8() + core.item.TOOL, x, y) }
     if t < CRACK_TILES { return skin_tile(t - SKIN_TILES, x, y) }
+    if t >= PLATE_TILES { return plate_tile(t - PLATE_TILES, x, y) }
     if t >= FRIEND_TILES { return friend_tile(t - FRIEND_TILES, x, y) }
     if t >= CHEST_TILES { return chest_tile(t - CHEST_TILES, x, y) }
     let grow = (t - CRACK_TILES + 1).to_i32()
@@ -288,7 +297,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 28160 {
+pub fn paint(mut out: [u32]) requires out.len() >= 29696 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

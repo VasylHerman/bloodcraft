@@ -39,6 +39,8 @@ pub struct Mob {
     /// Where the server last put it.
     goal: Vec3 = Vec3 {}
     goal_yaw: f64 = 0.0
+    /// What a player shows: item in hand | tier of each armour piece from bit 8, two bits each | `LYING`.
+    gear: u32 = 0
 }
 
 pub fn Mob.new(kind: u8, pos: Vec3) -> Mob {

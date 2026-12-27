@@ -26,6 +26,17 @@ pub fn Game.remove_other_half(mut g: Game, x: i32, y: i32, z: i32, b: u8) {
     if g.grid.get(ox, y, oz) == other { let _ = g.set_block(ox, y, oz, core.block.AIR) }
 }
 
+/// Where a sleeper is drawn, and the yaw from head to foot.
+pub fn bed_pose(g: world.Grid, c: Cell) -> Option<(Vec3, f64)> {
+    let b = g.get(c.x, c.y, c.z)
+    if !core.block.is_bed(b) { return .None }
+    let (dx, dz) = DIRS[((b - core.block.BED) / 2).to_u64()]
+    let k: f64 = if (b - core.block.BED) & 1 == 1 { 0.0 } else { 1.0 }
+    let x = dx.to_f64()
+    let z = dz.to_f64()
+    .Some((Vec3 { x: c.x.to_f64() + 0.5 + x * (k - 0.5), y: c.y.to_f64() + 0.5625, z: c.z.to_f64() + 0.5 + z * (k - 0.5) }, std.f64.atan2(x, z)))
+}
+
 pub fn Game.lie_down(mut g: Game, c: Cell) {
     g.me.bed = .Some(c)
     let t = g.time % DAY
