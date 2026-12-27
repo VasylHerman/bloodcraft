@@ -19,10 +19,10 @@ const p = a.alloc(PAD), l = a.alloc(PAD), s = a.alloc(MAX_SOLID * 32), t = a.all
 assert.throws(() => { try { a.e.bc_mesh(p, 4, l, 4, s, MAX_SOLID * 8, t, MAX_WATER * 8, n, 3) } catch (e) { throw a.trap(e) } }, /wasm trap/)
 // two games fed the same input end in the same state
 const play = (w) => {
-  const h = w.e.bc_init(7, 3), at = w.alloc(8), c = w.alloc(CHUNK), out = w.alloc(9280 * 4)
+  const h = w.e.bc_init(7, 3), at = w.alloc(8), c = w.alloc(CHUNK), out = w.alloc(40960 * 4)
   while (w.e.bc_next_chunk(h, at, 2)) { const [x, z] = w.view('i32', at, 2); w.e.bc_generate(7, x, z, c, CHUNK); w.e.bc_put_chunk(h, x, z, c, CHUNK, 0) }
   for (let i = 0; i < 600; i++) w.e.bc_tick(h, i % 90 < 60 ? 1 | 16 : 128, 0, i * 0.01, -1.2, 0)
-  return [...w.view('u32', out, w.e.bc_save(h, out, 9280))]
+  return [...w.view('u32', out, w.e.bc_save(h, out, 40960))]
 }
 const one = play(a)
 assert.deepEqual(play(b), one)

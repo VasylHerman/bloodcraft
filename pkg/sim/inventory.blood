@@ -7,12 +7,14 @@ namespace sim
 pub const GRID: u64 = 36
 pub const RESULT: u64 = 45
 pub const SMELT: u64 = 46
-pub const SLOTS: u64 = 49
+pub const BOX_SLOTS: u64 = 49
+pub const SLOTS: u64 = 76
 
 pub const CLOSED: u32 = 0
 pub const POCKET: u32 = 1
 pub const TABLE: u32 = 2
 pub const FURNACE: u32 = 3
+pub const CHEST: u32 = 4
 
 @derive(Copy)
 pub struct Furnace {
@@ -27,6 +29,11 @@ pub struct Furnace {
 
 pub const COOK_TICKS: u32 = 200
 
+pub const MAX_CHESTS: u64 = 1024
+
+@derive(Copy)
+pub struct Chest { pub x: i32, pub y: i32, pub z: i32, pub slots: [core.item.Stack; 27] = [core.item.Stack {}; 27] }
+
 /// `w` x `h` pattern, row by row from the top; 0 is empty.
 @derive(Copy)
 struct Recipe { w: u64, h: u64, cells: [u8; 9], out: u8, n: u8 }
@@ -35,7 +42,8 @@ const P: u8 = core.block.PLANKS
 const S: u8 = core.item.STICK
 const C: u8 = core.block.COBBLE
 
-const RECIPES: [Recipe; 6] = [
+const RECIPES: [Recipe; 7] = [
+    Recipe { w: 3, h: 3, cells: [P, P, P, P, 0, P, P, P, P], out: core.block.CHEST, n: 1 },
     Recipe { w: 1, h: 1, cells: [core.block.LOG, 0, 0, 0, 0, 0, 0, 0, 0], out: P, n: 4 },
     Recipe { w: 1, h: 2, cells: [P, P, 0, 0, 0, 0, 0, 0, 0], out: S, n: 4 },
     Recipe { w: 1, h: 2, cells: [core.item.COAL, S, 0, 0, 0, 0, 0, 0, 0], out: core.block.TORCH, n: 4 },
@@ -142,11 +150,39 @@ priv fn Game.shows(g: Game, slot: u64) -> bool {
     if slot < GRID { return g.screen != CLOSED }
     if slot < RESULT { return g.screen == TABLE || (g.screen == POCKET && (slot - GRID) % 3 < 2 && slot < GRID + 6) }
     if slot == RESULT { return g.screen == TABLE || g.screen == POCKET }
-    g.screen == FURNACE
+    if slot < BOX_SLOTS { return g.screen == FURNACE }
+    g.screen == CHEST
 }
 
 priv fn Game.load_furnace(mut g: Game) { if g.open_furnace < g.furnaces.len() { for i in 0..3u64 { g.slots[SMELT + i] = g.furnaces[g.open_furnace].slots[i] } } }
 priv fn Game.store_furnace(mut g: Game) { if g.open_furnace < g.furnaces.len() { for i in 0..3u64 { g.furnaces[g.open_furnace].slots[i] = g.slots[SMELT + i] } } }
+
+priv fn Game.load_chest(mut g: Game) { if g.open_chest < g.chests.len() { for i in 0..27u64 { g.slots[BOX_SLOTS + i] = g.chests[g.open_chest].slots[i] } } }
+priv fn Game.store_chest(mut g: Game) { if g.open_chest < g.chests.len() { for i in 0..27u64 { g.chests[g.open_chest].slots[i] = g.slots[BOX_SLOTS + i] } } }
+
+pub fn Game.chest_at(g: Game, x: i32, y: i32, z: i32) -> Option<u64> {
+    for i in 0..g.chests.len() { if g.chests[i].x == x && g.chests[i].y == y && g.chests[i].z == z { return .Some(i) } }
+    .None
+}
+
+pub fn Game.drop_chest(mut g: Game, i: u64) {
+    let last = g.chests.len() - 1
+    g.chests[i] = g.chests[last]
+    g.chests.truncate(last)
+}
+
+/// Open the chest at a cell. Empty chests have no entry until opened. False when too many are in use.
+pub fn Game.open_chest_at(mut g: Game, x: i32, y: i32, z: i32) -> bool {
+    g.close_screen()
+    if g.chest_at(x, y, z) is .Some(i) { g.open_chest = i } else {
+        if g.chests.len() >= MAX_CHESTS { return false }
+        g.open_chest = g.chests.len()
+        g.chests.push(Chest { x, y, z })
+    }
+    g.screen = CHEST
+    g.load_chest()
+    true
+}
 
 /// Left click (0), right click (1) or shift click (2) on a slot.
 pub fn Game.click(mut g: Game, slot: u64, how: u32) {
@@ -179,6 +215,7 @@ pub fn Game.click(mut g: Game, slot: u64, how: u32) {
     }
     if slot >= GRID && slot < RESULT { g.refresh_result() }
     if g.screen == FURNACE { g.store_furnace() }
+    if g.screen == CHEST { g.store_chest() }
 }
 
 priv fn Game.click_result(mut g: Game, how: u32) {
@@ -214,7 +251,9 @@ priv fn Game.quick_move(mut g: Game, slot: u64) {
         if g.screen == FURNACE {
             if core.item.smelt(s.id) != 0 { g.give(mut s, SMELT, SMELT) } else if core.item.fuel(s.id) > 0 { g.give(mut s, SMELT + 1, SMELT + 1) }
         }
-        if slot < 9 { g.give(mut s, 9, 35) } else { g.give(mut s, 0, 8) }
+        if g.screen == CHEST {
+            g.give(mut s, BOX_SLOTS, SLOTS - 1)
+        } else if slot < 9 { g.give(mut s, 9, 35) } else { g.give(mut s, 0, 8) }
     }
     if s.n > 0 { g.slots[slot] = s }
 }
@@ -227,6 +266,11 @@ pub fn Game.open_screen(mut g: Game, screen: u32) {
 
 /// Close the screen; whatever was held or in the grid goes back or is thrown.
 pub fn Game.close_screen(mut g: Game) {
+    if g.screen == CHEST && g.open_chest < g.chests.len() {
+        let used = false
+        for s in g.chests[g.open_chest].slots { if s.n > 0 { used = true } }
+        if !used { g.drop_chest(g.open_chest) }
+    }
     for i in GRID..RESULT {
         let s = g.slots[i]
         g.slots[i] = core.item.Stack {}

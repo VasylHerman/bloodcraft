@@ -14,7 +14,7 @@ await p.waitForFunction(() => document.fullscreenElement === document.documentEl
 await p.screenshot({ path: 'test-results/menu.png' })
 await p.tap('#resume')
 const until = (f, arg) => p.waitForFunction(f, arg, { timeout: 8000 })
-await until(() => game.hud()[68] > 1010)
+await until(() => game.hud()[95] > 1010)
 const cdp = await m.newCDPSession(p)
 const touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
 const middle = async (sel) => { const r = await p.locator(sel).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }

@@ -18,7 +18,7 @@ const scene = async (name, { time, pitch = -0.15, yaw = 0.6, act }) => {
   await p.click('#resume'); await p.waitForTimeout(600)
   await act?.(p)
   await p.screenshot({ path: `${out}/${name}.png` })
-  console.log(name, JSON.stringify(await p.evaluate(() => ({ err: document.body.dataset.error, mobs: game.hud()[65], drops: game.hud()[66], health: game.hud()[0], pos: [...game.view().slice(0, 3)].map(Math.round) }))))
+  console.log(name, JSON.stringify(await p.evaluate(() => ({ err: document.body.dataset.error, mobs: game.hud()[92], drops: game.hud()[93], health: game.hud()[0], pos: [...game.view().slice(0, 3)].map(Math.round) }))))
 }
 const place = async (p, slot, yaw, pitch) => { await p.evaluate(([s, y, q]) => Object.assign(game.input, { selected: s, yaw: y, pitch: q }), [slot, yaw, pitch]); await p.waitForTimeout(150); await p.mouse.click(640, 360, { button: 'right', delay: 60 }); await p.waitForTimeout(150) }
 await Promise.all([

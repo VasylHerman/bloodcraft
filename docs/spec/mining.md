@@ -10,7 +10,7 @@ The block breaks when the sum reaches 1. (documented)
 | Tool speed | wood 2, stone 4, iron 6, diamond 8, gold 12; 1 with the wrong tool | documented | mining times |
 | Penalty | /5 with the head under water, /5 when airborne; they stack | documented | - |
 | Pause between blocks | 5 ticks unless the block broke instantly | recalled | - |
-| Hardness | stone 1.5, ore 3, furnace 3.5 documented; the others recalled | mixed | mining times |
+| Hardness | stone 1.5, ore 3, furnace 3.5 documented, chest 2.5 recalled; the others recalled | mixed | mining times |
 | Placing | every 4 ticks while held; not inside an entity | recalled | - |
 | Support | torches, plants and cactus break without a block below; sand and gravel fall | recalled | sand falls |
 | Leaves | 1 in 200 drops an apple | recalled | - |

@@ -103,10 +103,10 @@ test "meshing does not allocate" {
 }
 
 test "tiles for real blocks and items are not blank" {
-    let px = Vec.filled<u32>(18432, 0)
+    let px = Vec.filled<u32>(18944, 0)
     mesh.art.paint(mut px)
     for id in 1..100u32 {
-        if (id >= 35 && id < 64) || (id > 72 && id < 80) { continue }
+        if (id >= core.block.COUNT.to_u32() && id < 64) || (id > 72 && id < 80) { continue }
         let t = mesh.art.icon(id.to_u8()).to_u64()
         let lit: u64 = 0
         for i in 0..256u64 { if px[t * 256 + i] >> 24 != 0 { lit += 1 } }

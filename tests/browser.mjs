@@ -23,7 +23,7 @@ await p.waitForURL(/seed=1/)
 await p.goto(`${base}?seed=1&rd=3&debug`)
 await ready(p)
 await p.click('#resume')
-await until(p, () => game.hud()[68] > 1005)
+await until(p, () => game.hud()[95] > 1005)
 
 // walk
 const x0 = await p.evaluate(() => [...game.view().slice(0, 3)])

@@ -30,7 +30,8 @@ pub const FLOWER_YELLOW: u8 = 31
 pub const SNOW_GRASS: u8 = 32
 pub const CACTUS: u8 = 33
 pub const SANDSTONE: u8 = 34
-pub const COUNT: u8 = 35
+pub const CHEST: u8 = 35
+pub const COUNT: u8 = 36
 /// Fills unloaded chunks: solid and opaque, never meshed.
 pub const VOID: u8 = 255
 
@@ -112,6 +113,7 @@ pub fn texture(b: u8, face: u32) -> u32 {
         32 => if top { 27 } else if bottom { 3 } else { 28 },
         33 => if top || bottom { 30 } else { 29 },
         34 => 31,
+        35 => if top || bottom { 72 } else { 73 },
         _ => 17,
     }
 }
@@ -140,7 +142,7 @@ pub fn mining(b: u8) -> Mining {
         11 => Mining { hardness: 3.0, tool: PICKAXE, level: 1 },
         12 => Mining { hardness: 3.0, tool: PICKAXE, level: 2 },
         13 | 14 => Mining { hardness: 3.0, tool: PICKAXE, level: 3 },
-        25 => Mining { hardness: 2.5, tool: AXE, level: 0 },
+        25 | 35 => Mining { hardness: 2.5, tool: AXE, level: 0 },
         26 | 27 => Mining { hardness: 3.5, tool: PICKAXE, level: 1 },
         28 | 29 | 30 | 31 => Mining { hardness: 0.0, tool: NO_TOOL, level: 0 },
         33 => Mining { hardness: 0.4, tool: NO_TOOL, level: 0 },

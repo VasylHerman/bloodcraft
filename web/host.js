@@ -8,7 +8,7 @@ import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
-const TICK = 50, HUD = 80, BOXES = 512, SAVE = 9280, ENCODED = 34825
+const TICK = 50, HUD = 96, BOXES = 512, SAVE = 40960, ENCODED = 34825
 const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6 }
 try { Object.assign(settings, JSON.parse(localStorage.getItem('bloodcraft') ?? '{}')) } catch { /* unreadable settings */ }
 const radius = Math.max(3, Math.min(12, Math.round(Number(q.get('rd') ?? settings.radius)) || 8))
@@ -46,7 +46,7 @@ else {
 
 async function play(seed) {
   const module = await WebAssembly.compileStreaming(fetch('game.wasm')), w = open(module), e = w.e
-  const px = w.alloc(72 * 1024), count = e.bc_paint(px, 72 * 256), itemPtr = w.alloc(512)
+  const px = w.alloc(128 * 1024), count = e.bc_paint(px, 128 * 256), itemPtr = w.alloc(512)
   e.bc_items(itemPtr, 128)
   const tiles = w.view('u8', px, count * 1024).slice(), items = w.view('u32', itemPtr, 128).slice()
   const canvas = $('gl'), renderer = createRenderer(canvas, tiles, count)

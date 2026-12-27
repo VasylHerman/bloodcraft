@@ -447,3 +447,57 @@ test "sounds pan left and right of the view" {
     assert g.events[0] >> 24 == 255 && g.events[1] >> 24 <= 1
     assert g.events[2] >> 24 >= 127 && g.events[2] >> 24 <= 128
 }
+
+test "chests keep their items through closing, saving and breaking" {
+    let g = arena()
+    let p = core.block.PLANKS
+    assert craft(grid_of([[p, p, p], [p, 0, p], [p, p, p]])).id == core.block.CHEST
+    put_block(mut g, 24, 11, 22, core.block.CHEST)
+    g.pitch = -0.6
+    g.slots[0] = core.item.Stack { id: core.item.IRON, n: 40 }
+    g.slots[1] = core.item.Stack { id: core.item.COAL, n: 9 }
+    g.buttons = USE
+    g.pressed = USE
+    g.tick()
+    assert g.screen == CHEST
+    g.buttons = 0
+    g.click(0, 2)
+    assert g.slots[0].n == 0 && g.slots[BOX_SLOTS].n == 40
+    g.click(1, 0)
+    g.click(SLOTS - 1, 0)
+    g.close_screen()
+    assert g.slots[BOX_SLOTS].n == 0 && g.chests.len() == 1
+
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    let h = Game.new(1, 2)
+    assert h.load(w.view_of()[0..n]) && h.chests[0].slots[0].n == 40 && h.chests[0].slots[26].n == 9
+    assert !h.load(w.view_of()[0..n - 1])
+
+    assert g.open_chest_at(24, 11, 22) && g.slots[BOX_SLOTS].n == 40
+    g.click(BOX_SLOTS, 2)
+    assert g.slots[0].n == 40 && g.slots[BOX_SLOTS].n == 0
+    g.close_screen()
+    g.pop_block(24, 11, 22, 0)
+    assert g.chests.len() == 0 && g.drops.len() == 2
+}
+
+test "an empty chest leaves no entry" {
+    let g = arena()
+    assert g.open_chest_at(24, 11, 22)
+    g.close_screen()
+    assert g.chests.len() == 0
+}
+
+test "version 1 saves still load" {
+    let g = arena()
+    g.slots[3] = core.item.Stack { id: core.item.IRON, n: 5 }
+    g.furnaces.push(Furnace { x: -5, y: 11, z: 9, burn: 44 })
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    // version 1 had no chest count
+    w[0] = 1
+    let h = Game.new(1, 2)
+    assert h.load(w.view_of()[0..n - 1])
+    assert h.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
+}

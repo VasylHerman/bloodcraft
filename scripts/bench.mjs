@@ -21,7 +21,7 @@ const r = await p.evaluate(([x, z]) => {
   return {
     fps: +(1000 / (perf.gaps.reduce((a, c) => a + c, 0) / perf.gaps.length)).toFixed(1), frameGap: { p50: q(perf.gaps, 0.5), p99: q(perf.gaps, 0.99) }, frameJs: { p50: q(perf.frames, 0.5), p99: q(perf.frames, 0.99) },
     tick: { p50: q(perf.ticks, 0.5), p99: q(perf.ticks, 0.99), max: +perf.tickMax.toFixed(2) }, mesh: { avg: +(s.meshMs / s.meshes).toFixed(3), max: +s.meshMax.toFixed(2), n: s.meshes }, insertMax: +s.insertMax.toFixed(2),
-    moved: Math.round(Math.hypot(v[0] - x, v[2] - z)), mobs: game.hud()[65], health: game.hud()[0], dead: game.hud()[5], ticks: game.hud()[68], draws: perf.gl.draws, quads: perf.gl.quads, saveMs: +perf.saveMs.toFixed(2), error: document.body.dataset.error, saves: perf.saves,
+    moved: Math.round(Math.hypot(v[0] - x, v[2] - z)), mobs: game.hud()[92], health: game.hud()[0], dead: game.hud()[5], ticks: game.hud()[95], draws: perf.gl.draws, quads: perf.gl.quads, saveMs: +perf.saveMs.toFixed(2), error: document.body.dataset.error, saves: perf.saves,
   }
 }, from)
 console.log(JSON.stringify({ cpu: cpus()[0].model, slow, mode, seconds, ...r, before: m0, after: await heap() }))

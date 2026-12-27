@@ -72,11 +72,13 @@ pub struct Game {
     pub charge: u32 = 100
 
     pub selected: u64 = 0
-    pub slots: [core.item.Stack; 49] = [core.item.Stack {}; 49]
+    pub slots: [core.item.Stack; 76] = [core.item.Stack {}; 76]
     pub held: core.item.Stack = core.item.Stack {}
     pub screen: u32 = 0
     pub open_furnace: u64 = 0
     pub furnaces: Vec<Furnace>
+    pub open_chest: u64 = 0
+    pub chests: Vec<Chest>
 
     pub drops: Vec<Drop>
     pub mobs: Vec<Mob>
@@ -118,6 +120,7 @@ pub fn Game.new(seed: u32, radius: i32) -> Game {
         prev: spawn,
         spawn,
         furnaces: [],
+        chests: [],
         drops: Vec.with_capacity<Drop>(256),
         mobs: Vec.with_capacity<Mob>(64),
         paths: Pathfinder.new(),
@@ -149,7 +152,7 @@ pub fn Game.sound(mut g: Game, kind: u32, arg: u32, at: Vec3) {
 
 /// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
 pub fn material(b: u8) -> u32 {
-    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.TORCH { return 2 }
+    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || b == core.block.TORCH { return 2 }
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
     if core.block.is_opaque(b) && b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS { return 0 }

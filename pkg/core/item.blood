@@ -65,7 +65,7 @@ pub fn smelt(id: u8) -> u8 {
 /// Burn time in ticks, or 0.
 pub fn fuel(id: u8) -> u32 {
     if id == COAL { return 1600 }
-    if id == core.block.LOG || id == core.block.PLANKS || id == core.block.TABLE { return 300 }
+    if id == core.block.LOG || id == core.block.PLANKS || id == core.block.TABLE || id == core.block.CHEST { return 300 }
     if id == STICK { return 100 }
     if is_tool(id) && tool_tier(id) == 0 { return 200 }
     0

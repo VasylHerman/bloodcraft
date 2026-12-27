@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 72
+pub const TILES: u32 = 74
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -157,6 +157,8 @@ pub const TOOL_TILES: u32 = 41
 pub const SKIN_TILES: u32 = 61
 /// Cracks: 0..=3, darkening overlays.
 pub const CRACK_TILES: u32 = 68
+/// Chest top and side.
+pub const CHEST_TILES: u32 = 72
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
@@ -165,18 +167,25 @@ pub fn icon(id: u8) -> u32 {
     TOOL_TILES + (id - core.item.TOOL).to_u32()
 }
 
+priv fn chest_tile(k: u32, x: i32, y: i32) -> u32 {
+    if k == 1 && x > 6 && x < 9 && y > 7 && y < 12 { return hex(0xd8d8d8, if y == 9 { 150 } else { 250 }) }
+    if x == 0 || x == 15 || y == 0 || y == 15 || (k == 1 && y == 10) { return hex(0x4a3015, 240) }
+    hex(0xa8712c, 215 + rnd(35, x / 5, y) / 6)
+}
+
 priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
     if t < ITEM_TILES { return block_tile(t, x, y) }
     if t < TOOL_TILES { return item_tile((t - ITEM_TILES + 64).to_u8(), x, y) }
     if t < SKIN_TILES { return tool_tile((t - TOOL_TILES).to_u8() + core.item.TOOL, x, y) }
     if t < CRACK_TILES { return skin_tile(t - SKIN_TILES, x, y) }
+    if t >= CHEST_TILES { return chest_tile(t - CHEST_TILES, x, y) }
     let grow = (t - CRACK_TILES + 1).to_i32()
     let d = std.num.min((x + rnd(3, 0, y) % 3 - 8).abs(), (y + rnd(4, x, 0) % 3 - 8).abs())
     if d == 0 && (x - 8).abs() + (y - 8).abs() < grow * 4 { 0xb000_0000 } else { 0 }
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 18432 {
+pub fn paint(mut out: [u32]) requires out.len() >= 18944 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

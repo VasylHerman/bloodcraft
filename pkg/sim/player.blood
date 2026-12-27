@@ -231,6 +231,12 @@ pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
             if g.screen == FURNACE { g.close_screen() }
         }
     }
+    if b == core.block.CHEST {
+        if g.chest_at(x, y, z) is .Some(i) {
+            for s in g.chests[i].slots { g.spill(x, y, z, s) }
+            g.drop_chest(i)
+        }
+    }
     if !harvests(b, item) { return }
     let id = yields(b, g.rng.next())
     if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: 1 }) }
@@ -339,6 +345,10 @@ priv fn Game.use_item(mut g: Game) {
         if clicked && !g.down(SNEAK) {
             if b == core.block.TABLE {
                 g.open_screen(TABLE)
+                return
+            }
+            if b == core.block.CHEST {
+                let _ = g.open_chest_at(h.x, h.y, h.z)
                 return
             }
             if b == core.block.FURNACE || b == core.block.FURNACE_LIT {

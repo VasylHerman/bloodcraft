@@ -1,14 +1,14 @@
 // HUD, inventory screens and menus. Shows state from wasm and sends back clicks; no rules here.
 const NAMES = {
   1: 'Stone', 2: 'Grass block', 3: 'Dirt', 4: 'Cobblestone', 5: 'Planks', 6: 'Sand', 7: 'Gravel', 8: 'Log', 9: 'Leaves', 10: 'Glass', 11: 'Coal ore', 12: 'Iron ore', 13: 'Gold ore', 14: 'Diamond ore',
-  25: 'Crafting table', 26: 'Furnace', 28: 'Torch', 29: 'Tall grass', 30: 'Red flower', 31: 'Yellow flower', 32: 'Snowy grass', 33: 'Cactus', 34: 'Sandstone',
+  25: 'Crafting table', 26: 'Furnace', 28: 'Torch', 29: 'Tall grass', 30: 'Red flower', 31: 'Yellow flower', 32: 'Snowy grass', 33: 'Cactus', 34: 'Sandstone', 35: 'Chest',
   64: 'Stick', 65: 'Coal', 66: 'Iron ingot', 67: 'Gold ingot', 68: 'Diamond', 69: 'Apple', 70: 'Raw pork', 71: 'Cooked pork', 72: 'Rotten meat',
 }
 const TIERS = ['Wooden', 'Stone', 'Iron', 'Golden', 'Diamond'], CLASSES = ['pickaxe', 'shovel', 'axe', 'sword']
 export const nameOf = (id) => id >= 80 && id < 100 ? `${TIERS[id - 80 >> 2]} ${CLASSES[id - 80 & 3]}` : NAMES[id] ?? ''
 const $ = (id) => document.getElementById(id)
 const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i)
-const TITLES = ['', 'Inventory', 'Crafting table', 'Furnace']
+const TITLES = ['', 'Inventory', 'Crafting table', 'Furnace', 'Chest']
 
 export function createUi({ tiles, items, act }) {
   const urls = new Map()
@@ -47,7 +47,8 @@ export function createUi({ tiles, items, act }) {
     if (screen === 3) {
       const mid = document.createElement('div'); mid.className = 'burn'; mid.innerHTML = '<p>Fire<s id="burn"></s></p><p>Progress<s id="cook"></s></p>'
       top.append(group('w1', [46, 47]), mid, group('w1', [48]))
-    } else {
+    } else if (screen === 4) top.append(group('w9', range(49, 76)))
+    else {
       const arrow = document.createElement('span'); arrow.textContent = '→'
       top.append(screen === 2 ? group('w3', range(36, 45)) : group('w2', [36, 37, 39, 40]), arrow, group('w1', [45]))
     }
