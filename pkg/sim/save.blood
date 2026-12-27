@@ -31,7 +31,7 @@ priv fn sane(p: Vec3) -> bool { p.x.abs() < 30000000.0 && p.z.abs() < 30000000.0
 
 priv fn unpack(w: u32) -> core.item.Stack {
     let s = core.item.Stack { id: w.to_u8(), n: (w >> 8).to_u8(), dmg: (w >> 16).to_u16() }
-    let known = (s.id > 0 && s.id < core.block.COUNT) || (s.id >= 64 && s.id <= core.item.ROTTEN) || core.item.is_tool(s.id)
+    let known = (s.id > 0 && s.id < core.block.COUNT) || (s.id >= 64 && s.id <= core.item.LAST) || core.item.is_tool(s.id)
     if !known || s.n == 0 || s.n > core.item.max_stack(s.id) { core.item.Stack {} } else { s }
 }
 

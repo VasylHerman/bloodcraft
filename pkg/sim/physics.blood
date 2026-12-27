@@ -132,6 +132,11 @@ priv fn sweep(lo: f64, hi: f64, d: f64, hit: i32 -> bool) -> f64 {
 pub fn Body.advance(mut b: Body, g: world.Grid) {
     let p = b.pos
     let w = b.half
+    if b.in_water {
+        let c = current(g, p, w, b.height)
+        b.vel.x += c.x
+        b.vel.z += c.z
+    }
     let want = b.vel
     let x0 = cell_of(p.x - w + EPS)
     let x1 = cell_of(p.x + w - EPS)
@@ -199,7 +204,10 @@ pub fn facing(yaw: f64, pitch: f64) -> Vec3 {
 pub struct Hit { pub x: i32, pub y: i32, pub z: i32, pub face: u32, pub dist: f64 }
 
 /// First block along a ray that can be targeted. `face` is 0..=5 for -x +x -y +y -z +z.
-pub fn raycast(g: world.Grid, o: Vec3, d: Vec3, reach: f64) -> Option<Hit> {
+pub fn raycast(g: world.Grid, o: Vec3, d: Vec3, reach: f64) -> Option<Hit> { cast(g, o, d, reach, false) }
+
+/// As `raycast`; `sources` also stops at water sources.
+pub fn cast(g: world.Grid, o: Vec3, d: Vec3, reach: f64, sources: bool) -> Option<Hit> {
     let x = cell_of(o.x)
     let y = cell_of(o.y)
     let z = cell_of(o.z)
@@ -220,7 +228,7 @@ pub fn raycast(g: world.Grid, o: Vec3, d: Vec3, reach: f64) -> Option<Hit> {
         if b == core.block.VOID { return .None }
         if core.block.is_door(b) {
             if ray_enters(o, d, door_box(b, x, y, z), reach) is .Some(e) { return .Some(Hit { x, y, z, face: e.1, dist: e.0 }) }
-        } else if b != core.block.AIR && !core.block.is_water(b) { return .Some(Hit { x, y, z, face, dist: t }) }
+        } else if b != core.block.AIR && (!core.block.is_water(b) || (sources && b == core.block.WATER)) { return .Some(Hit { x, y, z, face, dist: t }) }
         if tx < ty && tx < tz {
             t = tx
             tx += ix

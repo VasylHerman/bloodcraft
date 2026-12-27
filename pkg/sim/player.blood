@@ -385,6 +385,11 @@ priv fn Game.use_item(mut g: Game) {
             return
         }
     }
+    if s.n > 0 && (s.id == core.item.BUCKET || s.id == core.item.WATER_BUCKET) {
+        if clicked { g.use_bucket(s) }
+        g.eating = 0
+        return
+    }
     let (points, sat) = core.item.food(s.id)
     if points == 0 || s.n == 0 || g.hunger >= 20 {
         g.eating = 0
@@ -400,21 +405,46 @@ priv fn Game.use_item(mut g: Game) {
     g.slots[g.selected] = if s.n == 0 { core.item.Stack {} } else { s }
 }
 
-priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
-    let x = h.x
-    let y = h.y
-    let z = h.z
-    let id = item
-    if !core.block.is_replaceable(over) {
-        match h.face {
-            0 => x -= 1,
-            1 => x += 1,
-            2 => y -= 1,
-            3 => y += 1,
-            4 => z -= 1,
-            _ => z += 1,
+priv fn Game.use_bucket(mut g: Game, s: core.item.Stack) {
+    let empty = s.id == core.item.BUCKET
+    let .Some(h) = cast(g.grid, g.eye(), facing(g.yaw, g.pitch), REACH, empty) else { return }
+    let b = g.grid.get(h.x, h.y, h.z)
+    if empty {
+        if b != core.block.WATER || !g.set_block(h.x, h.y, h.z, core.block.AIR) { return }
+        let full = core.item.Stack { id: core.item.WATER_BUCKET, n: 1 }
+        if s.n == 1 { g.slots[g.selected] = full } else {
+            g.slots[g.selected].n -= 1
+            g.give(mut full, 0, 35)
+            if full.n > 0 { g.spill(cell_of(g.body.pos.x), cell_of(g.body.pos.y + 1.0), cell_of(g.body.pos.z), full) }
         }
+    } else {
+        let c = beside_hit(h, b)
+        if c.y < 0 || c.y >= world.H { return }
+        let to = g.grid.get(c.x, c.y, c.z)
+        if !core.block.is_replaceable(to) || (to != core.block.WATER && !g.set_block(c.x, c.y, c.z, core.block.WATER)) { return }
+        g.slots[g.selected] = core.item.Stack { id: core.item.BUCKET, n: 1 }
     }
+    g.sound(SND_SPLASH, 0, g.body.pos)
+}
+
+/// The cell a click fills: the one hit if it can be replaced, else the one in front of it.
+priv fn beside_hit(h: Hit, over: u8) -> Cell {
+    let c = Cell { x: h.x, y: h.y, z: h.z }
+    if core.block.is_replaceable(over) { return c }
+    match h.face {
+        0 => c.x -= 1,
+        1 => c.x += 1,
+        2 => c.y -= 1,
+        3 => c.y += 1,
+        4 => c.z -= 1,
+        _ => c.z += 1,
+    }
+    c
+}
+
+priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
+    let Cell { x, y, z } = beside_hit(h, over)
+    let id = item
     if y < 0 || y >= world.H || !core.block.is_replaceable(g.grid.get(x, y, z)) { return false }
     if id == core.block.BED { return g.place_bed(x, y, z) }
     if id == core.block.DOOR { return g.place_door(x, y, z) }

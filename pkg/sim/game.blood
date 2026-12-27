@@ -219,7 +219,7 @@ pub fn Game.tick_drops(mut g: Game) {
             } else {
                 d.body.vel.y = if d.body.in_water { std.f64.min(d.body.vel.y + 0.01, 0.06) } else { d.body.vel.y - 0.04 }
                 d.body.advance(g.grid)
-                let k: f64 = if d.body.on_ground { 0.588 } else { 0.98 }
+                let k: f64 = if d.body.in_water { 0.8 } else if d.body.on_ground { 0.588 } else { 0.98 }
                 d.body.vel.x *= k
                 d.body.vel.y *= 0.98
                 d.body.vel.z *= k

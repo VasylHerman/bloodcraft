@@ -10,6 +10,10 @@ pub const APPLE: u8 = 69
 pub const RAW_PORK: u8 = 70
 pub const COOKED_PORK: u8 = 71
 pub const ROTTEN: u8 = 72
+pub const BUCKET: u8 = 73
+pub const WATER_BUCKET: u8 = 74
+/// Last of the plain items.
+pub const LAST: u8 = 74
 /// `TOOL + tier * 4 + class`; tiers are wood, stone, iron, gold, diamond.
 pub const TOOL: u8 = 80
 pub const TOOL_END: u8 = 100
@@ -20,7 +24,7 @@ pub struct Stack { pub id: u8 = 0, pub n: u8 = 0, pub dmg: u16 = 0 }
 pub fn is_tool(id: u8) -> bool { id >= TOOL && id < TOOL_END }
 pub fn tool_class(id: u8) -> u8 { if is_tool(id) { (id - TOOL) % 4 } else { core.block.NO_TOOL } }
 pub fn tool_tier(id: u8) -> u64 { if is_tool(id) { ((id - TOOL) / 4).to_u64() } else { 0 } }
-pub fn max_stack(id: u8) -> u8 { if is_tool(id) { 1 } else { 64 } }
+pub fn max_stack(id: u8) -> u8 { if is_tool(id) || id == WATER_BUCKET { 1 } else if id == BUCKET { 16 } else { 64 } }
 
 priv const SPEED: [f64; 5] = [2.0, 4.0, 6.0, 12.0, 8.0]
 priv const LEVEL: [u8; 5] = [1, 2, 3, 1, 4]

@@ -350,6 +350,65 @@ test "water falls first and prefers a drop" {
     assert g.grid.get(14, 10, 12) == core.block.WATER_FALL
 }
 
+test "buckets move water" {
+    let i = core.item.IRON
+    assert craft(grid_of([[i, 0, i], [0, i, 0], [0, 0, 0]])).id == core.item.BUCKET
+    let g = arena()
+    put_block(mut g, 24, 10, 22, core.block.WATER)
+    g.slots[0] = core.item.Stack { id: core.item.BUCKET, n: 2 }
+    // eye 1.62 above the floor, two blocks short of the pool
+    g.pitch = -0.72
+    g.pressed = USE
+    g.tick()
+    assert g.grid.get(24, 10, 22) == core.block.AIR
+    assert g.slots[0] == core.item.Stack { id: core.item.BUCKET, n: 1 } && g.slots[1] == core.item.Stack { id: core.item.WATER_BUCKET, n: 1 }
+    // nothing to take now, and holding the button does nothing
+    g.buttons = USE
+    g.pressed = USE
+    run(mut g, 10)
+    assert g.slots[0].n == 1
+    g.buttons = 0
+    g.selected = 1
+    g.pressed = USE
+    g.tick()
+    assert g.slots[1] == core.item.Stack { id: core.item.BUCKET, n: 1 } && g.grid.get(24, 10, 22) == core.block.WATER
+    // flowing water cannot be taken
+    let h = arena()
+    put_block(mut h, 24, 11, 19, core.block.WATER)
+    run(mut h, 40)
+    h.slots[0] = core.item.Stack { id: core.item.BUCKET, n: 1 }
+    h.pitch = -1.0
+    h.pressed = USE
+    h.tick()
+    assert h.slots[0].id == core.item.BUCKET && count_blocks(h, core.block.WATER) == 1
+}
+
+test "flowing water carries things" {
+    let g = arena()
+    // a channel along x, source at the low end
+    for x in 19..29i32 { for z in [23i32, 25] { put_block(mut g, x, 11, z, core.block.STONE) } }
+    put_block(mut g, 19, 11, 24, core.block.STONE)
+    put_block(mut g, 20, 11, 24, core.block.WATER)
+    g.body.pos = Vec3 { x: 21.5, y: 11.0, z: 24.5 }
+    run(mut g, 40)
+    g.body.pos = Vec3 { x: 21.5, y: 11.0, z: 24.5 }
+    g.body.vel = Vec3 {}
+    g.mobs.clear()
+    g.mobs.push(Mob.new(PIG, Vec3 { x: 21.5, y: 11.0, z: 24.5 }))
+    g.mobs[0].think = 10000
+    g.drop_at(Vec3 { x: 21.5, y: 11.1, z: 24.5 }, Vec3 {}, core.item.Stack { id: core.item.COAL, n: 1 }, 1000)
+    run(mut g, 20)
+    let x = g.body.pos.x
+    run(mut g, 20)
+    assert near(g.body.pos.x - x, 1.4, 0.02) && near(g.body.pos.z, 24.5, 0.000001)
+    assert g.mobs[0].body.pos.x > 22.5 && g.drops[0].body.pos.x > 22.5
+    // still water does not push
+    let h = arena()
+    for z in 23..26i32 { for x in 23..26i32 { put_block(mut h, x, 10, z, core.block.WATER) } }
+    run(mut h, 60)
+    assert h.body.pos.x == 24.5 && h.body.pos.z == 24.5
+}
+
 test "infinite source" {
     let g = arena()
     for x in 19..23i32 { put_block(mut g, x, 10, 20, core.block.AIR) }

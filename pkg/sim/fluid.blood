@@ -37,6 +37,8 @@ pub fn Updates.hurry(mut u: Updates, g: world.Grid, x: i32, y: i32, z: i32, due:
     u.push(g, x, y, z, due)
 }
 
+const CURRENT: f64 = 0.014
+
 /// React to a change at a cell: queue it and its neighbours where they care.
 pub fn Game.touch(mut g: Game, x: i32, y: i32, z: i32) {
     for (dx, dy, dz) in [(0i32, 0i32, 0i32), (-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)] {
@@ -126,6 +128,31 @@ priv fn Game.update_cell(mut g: Game, x: i32, y: i32, z: i32) {
 
 /// Spread distance of water: 0 for a source or a fall, else its level.
 priv fn reach_of(b: u8) -> u8 { if b == core.block.WATER_FALL { 0 } else { b - core.block.WATER } }
+
+/// Push per tick on a body from the water it touches.
+pub fn current(g: world.Grid, p: Vec3, half: f64, height: f64) -> Vec3 {
+    let vx: i32 = 0
+    let vz: i32 = 0
+    for z in cell_of(p.z - half)..=cell_of(p.z + half) {
+        for x in cell_of(p.x - half)..=cell_of(p.x + half) {
+            for y in cell_of(p.y)..=cell_of(p.y + height) {
+                let b = g.get(x, y, z)
+                if !core.block.is_water(b) { continue }
+                let here = reach_of(b).to_i32()
+                for (dx, dz) in SIDES {
+                    let n = g.get(x + dx, y, z + dz)
+                    let under = g.get(x + dx, y - 1, z + dz)
+                    let fall: i32 = if core.block.is_water(n) { reach_of(n).to_i32() - here } else if !core.block.is_solid(n) && core.block.is_water(under) { reach_of(under).to_i32() + 8 - here } else { 0 }
+                    vx += dx * fall
+                    vz += dz * fall
+                }
+            }
+        }
+    }
+    if vx == 0 && vz == 0 { return Vec3 {} }
+    let k = CURRENT / (vx * vx + vz * vz).to_f64().sqrt()
+    Vec3 { x: vx.to_f64() * k, y: 0.0, z: vz.to_f64() * k }
+}
 
 /// What a flowing cell should be, given its neighbours. `AIR` when it dries up.
 priv fn settle_level(g: world.Grid, x: i32, y: i32, z: i32) -> u8 {
