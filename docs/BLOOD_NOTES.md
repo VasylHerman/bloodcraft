@@ -39,6 +39,7 @@ SIMD128 is on by default; `BLOOD_CPU=-mno-simd128` turns it off *(docs)*.
 ## Traps
 - A trap is a wasm `unreachable`, seen in JS as `WebAssembly.RuntimeError`.
 - `__blood_last_trap_ptr()` points at `{ kind: u32, expr: u32, fn: u32, fn_len: u32 }`.
-  Seen: 1 = integer overflow, 4 = bounds check, 9 = null slice pointer.
+  Kinds are listed in `std/test/trap.blood`. Seen: 1 = integer overflow, 4 = bounds check,
+  5 = `requires` violated, 9 = assertion failed (a null slice pointer reports this one).
 - The instance still answers calls after a trap, but `defer` does not run on a trap, so a boxed state
   taken by the trapping call is lost. The host must stop ticking and keep the last save.

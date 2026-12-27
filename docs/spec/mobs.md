@@ -1,0 +1,18 @@
+# Mobs and combat
+
+| Behaviour | Value | Confidence | Test |
+|---|---|---|---|
+| Pig | 10 health, 0.9 x 0.9, drops 1-3 pork, flees when hit | recalled | - |
+| Zombie | 20 health, 0.6 x 1.95, 3 damage per second in reach, burns by day under open sky | recalled | zombie reaches the player |
+| Zombie spawning | block light 0 and internal sky light <= 7 | documented (wiki "Light") | zombies avoid light |
+| Pig spawning | grass, light >= 9 | recalled | - |
+| Distance | spawn 24+ blocks away; despawn over 72 at once, over 32 at random | recalled / guess | - |
+| Caps | 12 zombies, 8 pigs | guess | - |
+| Speeds | zombie 2.3 m/s, pig 1.3, fleeing pig 2.6 | guess | - |
+| Path finding | A* over walkable cells, one block up, three down, 400 nodes | guess | path goes round a wall |
+| Attack charge | damage * (0.2 + 0.8 * charge^2); full after 5 ticks bare, 13 sword, 20 axe | recalled | - |
+| Critical | x1.5 while falling | recalled | - |
+| Knockback | 0.4 away, up to 0.4 up | recalled | - |
+| Immunity | 10 ticks after a hit | recalled | - |
+
+Gaps: mobs and dropped items are not saved.

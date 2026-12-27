@@ -36,7 +36,7 @@ export function createStream({ w, h, module, seed, renderer, load, onError }) {
       const m = arrived.shift(), t = performance.now(); inGen--
       if (m.corrupt) console.warn(`saved chunk ${m.cx},${m.cz} was unreadable and was regenerated`)
       w.view('u8', cells, CHUNK).set(m.cells)
-      e.bc_put_chunk(h, m.cx, m.cz, cells, CHUNK)
+      e.bc_put_chunk(h, m.cx, m.cz, cells, CHUNK, m.saved ? 1 : 0)
       const ms = performance.now() - t; stats.insertMs += ms; stats.inserts++; stats.insertMax = Math.max(stats.insertMax, ms)
     }
     while (meshed.length && performance.now() < end) {

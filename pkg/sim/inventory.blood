@@ -1,0 +1,282 @@
+/// Slots, recipes and furnaces.
+///
+/// Slot numbers: 0..=8 hotbar, 9..=35 storage, 36..=44 crafting grid, 45 result,
+/// 46 furnace input, 47 fuel, 48 furnace output.
+namespace sim
+
+pub const GRID: u64 = 36
+pub const RESULT: u64 = 45
+pub const SMELT: u64 = 46
+pub const SLOTS: u64 = 49
+
+pub const CLOSED: u32 = 0
+pub const POCKET: u32 = 1
+pub const TABLE: u32 = 2
+pub const FURNACE: u32 = 3
+
+@derive(Copy)
+pub struct Furnace {
+    pub x: i32
+    pub y: i32
+    pub z: i32
+    pub slots: [core.item.Stack; 3] = [core.item.Stack {}; 3]
+    pub burn: u32 = 0
+    pub burn_max: u32 = 0
+    pub cook: u32 = 0
+}
+
+pub const COOK_TICKS: u32 = 200
+
+/// `w` x `h` pattern, row by row from the top; 0 is empty.
+@derive(Copy)
+struct Recipe { w: u64, h: u64, cells: [u8; 9], out: u8, n: u8 }
+
+const P: u8 = core.block.PLANKS
+const S: u8 = core.item.STICK
+const C: u8 = core.block.COBBLE
+
+const RECIPES: [Recipe; 6] = [
+    Recipe { w: 1, h: 1, cells: [core.block.LOG, 0, 0, 0, 0, 0, 0, 0, 0], out: P, n: 4 },
+    Recipe { w: 1, h: 2, cells: [P, P, 0, 0, 0, 0, 0, 0, 0], out: S, n: 4 },
+    Recipe { w: 1, h: 2, cells: [core.item.COAL, S, 0, 0, 0, 0, 0, 0, 0], out: core.block.TORCH, n: 4 },
+    Recipe { w: 2, h: 2, cells: [P, P, P, P, 0, 0, 0, 0, 0], out: core.block.TABLE, n: 1 },
+    Recipe { w: 3, h: 3, cells: [C, C, C, C, 0, C, C, C, C], out: core.block.FURNACE, n: 1 },
+    Recipe { w: 2, h: 2, cells: [core.block.SAND, core.block.SAND, core.block.SAND, core.block.SAND, 0, 0, 0, 0, 0], out: core.block.SANDSTONE, n: 1 },
+]
+
+const MATERIALS: [u8; 5] = [core.block.PLANKS, core.block.COBBLE, core.item.IRON, core.item.GOLD, core.item.DIAMOND]
+
+/// Tool patterns with 1 for the material: pickaxe, shovel, axe, sword.
+const TOOLS: [Recipe; 4] = [
+    Recipe { w: 3, h: 3, cells: [1, 1, 1, 0, S, 0, 0, S, 0], out: 0, n: 1 },
+    Recipe { w: 1, h: 3, cells: [1, S, S, 0, 0, 0, 0, 0, 0], out: 1, n: 1 },
+    Recipe { w: 2, h: 3, cells: [1, 1, 1, S, 0, S, 0, 0, 0], out: 2, n: 1 },
+    Recipe { w: 1, h: 3, cells: [1, 1, S, 0, 0, 0, 0, 0, 0], out: 3, n: 1 },
+]
+
+priv fn matches(r: Recipe, grid: [u8; 9], x0: u64, y0: u64, w: u64, h: u64, material: u8) -> bool {
+    if r.w != w || r.h != h { return false }
+    for flip in [false, true] {
+        let ok = true
+        for y in 0..h {
+            for x in 0..w {
+                let want = r.cells[y * w + (if flip { w - 1 - x } else { x })]
+                if want == 1 { want = material }
+                if grid[(y0 + y) * 3 + x0 + x] != want { ok = false }
+            }
+        }
+        if ok { return true }
+    }
+    false
+}
+
+/// Result of a 3x3 crafting grid, or an empty stack.
+pub fn craft(grid: [u8; 9]) -> core.item.Stack {
+    let x0: u64 = 3
+    let y0: u64 = 3
+    let x1: u64 = 0
+    let y1: u64 = 0
+    for i in 0..9u64 {
+        if grid[i] == 0 { continue }
+        x0 = std.num.min(x0, i % 3)
+        y0 = std.num.min(y0, i / 3)
+        x1 = std.num.max(x1, i % 3 + 1)
+        y1 = std.num.max(y1, i / 3 + 1)
+    }
+    if x1 == 0 { return core.item.Stack {} }
+    let w = x1 - x0
+    let h = y1 - y0
+    for r in RECIPES { if matches(r, grid, x0, y0, w, h, 1) { return core.item.Stack { id: r.out, n: r.n } } }
+    for t in 0..5u64 {
+        for r in TOOLS {
+            if matches(r, grid, x0, y0, w, h, MATERIALS[t]) { return core.item.Stack { id: core.item.TOOL + t.to_u8() * 4 + r.out, n: 1 } }
+        }
+    }
+    core.item.Stack {}
+}
+
+/// Move as much of `from` as fits into `to`.
+pub fn pour(mut from: core.item.Stack, mut to: core.item.Stack, most: u8) {
+    if from.n == 0 { return }
+    if to.n == 0 { to = core.item.Stack { id: from.id, n: 0, dmg: from.dmg } }
+    if to.id != from.id || (to.n > 0 && core.item.is_tool(to.id)) { return }
+    let n = std.num.min(std.num.min(from.n, most), core.item.max_stack(to.id) - to.n)
+    to.n += n
+    from.n -= n
+    if from.n == 0 { from = core.item.Stack {} }
+}
+
+/// Add a stack to the inventory: matching stacks first, then empty slots. Leaves the rest in `s`.
+pub fn Game.give(mut g: Game, mut s: core.item.Stack, first: u64, last: u64) {
+    for pass in 0..2u32 {
+        for i in first..=last {
+            if s.n == 0 { return }
+            if (g.slots[i].n == 0) == (pass == 1) {
+                let to = g.slots[i]
+                pour(mut s, mut to, 255)
+                g.slots[i] = to
+            }
+        }
+    }
+}
+
+priv fn Game.refresh_result(mut g: Game) {
+    let grid: [u8; 9] = [0; 9]
+    for i in 0..9u64 { if g.slots[GRID + i].n > 0 { grid[i] = g.slots[GRID + i].id } }
+    g.slots[RESULT] = craft(grid)
+}
+
+priv fn Game.take_result(mut g: Game) {
+    for i in GRID..RESULT {
+        let s = g.slots[i]
+        if s.n > 0 {
+            s.n -= 1
+            g.slots[i] = if s.n == 0 { core.item.Stack {} } else { s }
+        }
+    }
+    g.refresh_result()
+}
+
+/// Whether a slot is on the open screen.
+priv fn Game.shows(g: Game, slot: u64) -> bool {
+    if slot < GRID { return g.screen != CLOSED }
+    if slot < RESULT { return g.screen == TABLE || (g.screen == POCKET && (slot - GRID) % 3 < 2 && slot < GRID + 6) }
+    if slot == RESULT { return g.screen == TABLE || g.screen == POCKET }
+    g.screen == FURNACE
+}
+
+priv fn Game.load_furnace(mut g: Game) { if g.open_furnace < g.furnaces.len() { for i in 0..3u64 { g.slots[SMELT + i] = g.furnaces[g.open_furnace].slots[i] } } }
+priv fn Game.store_furnace(mut g: Game) { if g.open_furnace < g.furnaces.len() { for i in 0..3u64 { g.furnaces[g.open_furnace].slots[i] = g.slots[SMELT + i] } } }
+
+/// Left click (0), right click (1) or shift click (2) on a slot.
+pub fn Game.click(mut g: Game, slot: u64, how: u32) {
+    if slot >= SLOTS || !g.shows(slot) { return }
+    if g.screen == FURNACE { g.load_furnace() }
+    let s = g.slots[slot]
+    if slot == RESULT {
+        g.click_result(how)
+    } else if how == 2 {
+        g.quick_move(slot)
+    } else if slot == SMELT + 2 {
+        if g.held.n == 0 || g.held.id == s.id {
+            pour(mut s, mut g.held, 255)
+            g.slots[slot] = s
+        }
+    } else if g.held.n == 0 {
+        if how == 0 {
+            g.held = s
+            g.slots[slot] = core.item.Stack {}
+        } else {
+            pour(mut s, mut g.held, s.n - s.n / 2)
+            g.slots[slot] = s
+        }
+    } else if s.n > 0 && (s.id != g.held.id || core.item.is_tool(s.id)) {
+        g.slots[slot] = g.held
+        g.held = s
+    } else {
+        pour(mut g.held, mut s, if how == 0 { 255 } else { 1 })
+        g.slots[slot] = s
+    }
+    if slot >= GRID && slot < RESULT { g.refresh_result() }
+    if g.screen == FURNACE { g.store_furnace() }
+}
+
+priv fn Game.click_result(mut g: Game, how: u32) {
+    let made = g.slots[RESULT]
+    if made.n == 0 { return }
+    if how != 2 {
+        if g.held.n > 0 && (g.held.id != made.id || g.held.n + made.n > core.item.max_stack(made.id)) { return }
+        pour(mut made, mut g.held, 255)
+        g.take_result()
+        return
+    }
+    let id = made.id
+    while g.slots[RESULT].n > 0 && g.slots[RESULT].id == id {
+        let s = g.slots[RESULT]
+        let room: u32 = 0
+        for i in 0..GRID {
+            let t = g.slots[i]
+            if t.n == 0 { room += core.item.max_stack(id).to_u32() } else if t.id == id && !core.item.is_tool(id) { room += (64 - t.n).to_u32() }
+        }
+        if room < s.n.to_u32() { return }
+        g.give(mut s, 0, 35)
+        g.take_result()
+    }
+}
+
+priv fn Game.quick_move(mut g: Game, slot: u64) {
+    let s = g.slots[slot]
+    if s.n == 0 { return }
+    g.slots[slot] = core.item.Stack {}
+    if slot >= GRID {
+        g.give(mut s, 0, 35)
+    } else {
+        if g.screen == FURNACE {
+            if core.item.smelt(s.id) != 0 { g.give(mut s, SMELT, SMELT) } else if core.item.fuel(s.id) > 0 { g.give(mut s, SMELT + 1, SMELT + 1) }
+        }
+        if slot < 9 { g.give(mut s, 9, 35) } else { g.give(mut s, 0, 8) }
+    }
+    if s.n > 0 { g.slots[slot] = s }
+}
+
+pub fn Game.open_screen(mut g: Game, screen: u32) {
+    g.close_screen()
+    g.screen = screen
+    if screen == FURNACE { g.load_furnace() }
+}
+
+/// Close the screen; whatever was held or in the grid goes back or is thrown.
+pub fn Game.close_screen(mut g: Game) {
+    for i in GRID..RESULT {
+        let s = g.slots[i]
+        g.slots[i] = core.item.Stack {}
+        g.give(mut s, 0, 35)
+        if s.n > 0 { g.throw(s) }
+    }
+    let h = g.held
+    g.held = core.item.Stack {}
+    g.give(mut h, 0, 35)
+    if h.n > 0 { g.throw(h) }
+    for i in RESULT..SLOTS { g.slots[i] = core.item.Stack {} }
+    g.screen = CLOSED
+}
+
+pub fn Game.furnace_at(g: Game, x: i32, y: i32, z: i32) -> Option<u64> {
+    for i in 0..g.furnaces.len() {
+        let f = g.furnaces[i]
+        if f.x == x && f.y == y && f.z == z { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Game.tick_furnaces(mut g: Game) {
+    for i in 0..g.furnaces.len() {
+        let f = g.furnaces[i]
+        let here = g.grid.get(f.x, f.y, f.z)
+        if here == core.block.VOID { continue }
+        let lit = f.burn > 0
+        if lit { f.burn -= 1 }
+        let out = if f.slots[0].n > 0 { core.item.smelt(f.slots[0].id) } else { 0 }
+        let can = out != 0 && (f.slots[2].n == 0 || (f.slots[2].id == out && f.slots[2].n < 64))
+        if f.burn == 0 && can && f.slots[1].n > 0 && core.item.fuel(f.slots[1].id) > 0 {
+            f.burn = core.item.fuel(f.slots[1].id)
+            f.burn_max = f.burn
+            f.slots[1].n -= 1
+            if f.slots[1].n == 0 { f.slots[1] = core.item.Stack {} }
+        }
+        if f.burn > 0 && can {
+            f.cook += 1
+            if f.cook >= COOK_TICKS {
+                f.cook = 0
+                f.slots[2] = core.item.Stack { id: out, n: f.slots[2].n + 1 }
+                f.slots[0].n -= 1
+                if f.slots[0].n == 0 { f.slots[0] = core.item.Stack {} }
+            }
+        } else if f.cook > 0 {
+            f.cook = if f.burn > 0 { 0 } else { f.cook - 1 }
+        }
+        g.furnaces[i] = f
+        if lit != (f.burn > 0) { let _ = g.grid.set(f.x, f.y, f.z, if f.burn > 0 { core.block.FURNACE_LIT } else { core.block.FURNACE }) }
+        if g.screen == FURNACE && g.open_furnace == i { g.load_furnace() }
+    }
+}

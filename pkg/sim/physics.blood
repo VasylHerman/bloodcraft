@@ -1,0 +1,178 @@
+/// Box collision and ray casting against the grid. Every solid block is a full cube.
+namespace sim
+
+@derive(Copy, Eq, Show)
+pub struct Vec3 { pub x: f64 = 0.0, pub y: f64 = 0.0, pub z: f64 = 0.0 }
+
+/// An entity box: feet centre, half width and height.
+@derive(Copy)
+pub struct Body {
+    pub pos: Vec3
+    pub vel: Vec3 = Vec3 {}
+    pub half: f64
+    pub height: f64
+    pub on_ground: bool = false
+    /// Stopped by a wall this tick.
+    pub blocked: bool = false
+    pub in_water: bool = false
+}
+
+const EPS: f64 = 0.0000001
+
+pub fn cell_of(v: f64) -> i32 { v.floor().to_i32() }
+
+priv fn solid_in(g: world.Grid, x0: i32, x1: i32, y0: i32, y1: i32, z0: i32, z1: i32) -> bool {
+    for z in z0..=z1 {
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                if core.block.is_solid(g.get(x, y, z)) { return true }
+            }
+        }
+    }
+    false
+}
+
+/// Whether a box at `p` overlaps solid blocks.
+pub fn collides(g: world.Grid, p: Vec3, half: f64, height: f64) -> bool {
+    solid_in(g, cell_of(p.x - half + EPS), cell_of(p.x + half - EPS), cell_of(p.y + EPS), cell_of(p.y + height - EPS), cell_of(p.z - half + EPS), cell_of(p.z + half - EPS))
+}
+
+/// Furthest the interval `[lo, hi]` can move by `d` before cell `hit(c)` stops it.
+priv fn sweep(lo: f64, hi: f64, d: f64, hit: i32 -> bool) -> f64 {
+    if d > 0.0 {
+        for c in cell_of(hi - EPS) + 1..=cell_of(hi + d - EPS) { if hit(c) { return std.f64.max(c.to_f64() - hi, 0.0) } }
+    } else if d < 0.0 {
+        let c = cell_of(lo + EPS) - 1
+        let end = cell_of(lo + d + EPS)
+        while c >= end {
+            if hit(c) { return std.f64.min((c + 1).to_f64() - lo, 0.0) }
+            c -= 1
+        }
+    }
+    d
+}
+
+/// Move by `vel` with collisions: vertical first, then the longer horizontal axis.
+pub fn Body.advance(mut b: Body, g: world.Grid) {
+    let p = b.pos
+    let w = b.half
+    let want = b.vel
+    let x0 = cell_of(p.x - w + EPS)
+    let x1 = cell_of(p.x + w - EPS)
+    let z0 = cell_of(p.z - w + EPS)
+    let z1 = cell_of(p.z + w - EPS)
+    let dy = sweep(p.y, p.y + b.height, want.y, { c => solid_in(g, x0, x1, c, c, z0, z1) })
+    p.y += dy
+    let y0 = cell_of(p.y + EPS)
+    let y1 = cell_of(p.y + b.height - EPS)
+    let dx: f64 = 0.0
+    let dz: f64 = 0.0
+    for k in 0..2u32 {
+        if (k == 0) == (want.x.abs() >= want.z.abs()) {
+            let a = cell_of(p.z - w + EPS)
+            let e = cell_of(p.z + w - EPS)
+            dx = sweep(p.x - w, p.x + w, want.x, { c => solid_in(g, c, c, y0, y1, a, e) })
+            p.x += dx
+        } else {
+            let a = cell_of(p.x - w + EPS)
+            let e = cell_of(p.x + w - EPS)
+            dz = sweep(p.z - w, p.z + w, want.z, { c => solid_in(g, a, e, y0, y1, c, c) })
+            p.z += dz
+        }
+    }
+    b.pos = p
+    b.on_ground = want.y < 0.0 && dy != want.y
+    b.blocked = dx != want.x || dz != want.z
+    if dx != want.x { b.vel.x = 0.0 }
+    if dy != want.y { b.vel.y = 0.0 }
+    if dz != want.z { b.vel.z = 0.0 }
+    b.in_water = core.block.is_water(g.get(cell_of(p.x), cell_of(p.y + 0.4), cell_of(p.z)))
+}
+
+/// Gravity and drag after the move, as in docs/spec/player.md.
+pub fn Body.settle(mut b: Body, was_ground: bool) {
+    if b.in_water {
+        b.vel.x *= 0.8
+        b.vel.z *= 0.8
+        b.vel.y = b.vel.y * 0.8 - 0.02
+    } else {
+        let s: f64 = if was_ground { 0.546 } else { 0.91 }
+        b.vel.x *= s
+        b.vel.z *= s
+        b.vel.y = (b.vel.y - 0.08) * 0.98
+    }
+    if b.vel.x.abs() < 0.003 { b.vel.x = 0.0 }
+    if b.vel.y.abs() < 0.003 { b.vel.y = 0.0 }
+    if b.vel.z.abs() < 0.003 { b.vel.z = 0.0 }
+}
+
+pub fn overlap(a: Vec3, ha: f64, ta: f64, b: Vec3, hb: f64, tb: f64) -> bool {
+    (a.x - b.x).abs() < ha + hb && (a.z - b.z).abs() < ha + hb && a.y < b.y + tb && b.y < a.y + ta
+}
+
+/// Unit vector for a yaw (0 looks to -z, growing to the left) and pitch (up is positive).
+pub fn facing(yaw: f64, pitch: f64) -> Vec3 {
+    let c = pitch.cos()
+    Vec3 { x: -yaw.sin() * c, y: pitch.sin(), z: -yaw.cos() * c }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Hit { pub x: i32, pub y: i32, pub z: i32, pub face: u32, pub dist: f64 }
+
+/// First block along a ray that can be targeted. `face` is 0..=5 for -x +x -y +y -z +z.
+pub fn raycast(g: world.Grid, o: Vec3, d: Vec3, reach: f64) -> Option<Hit> {
+    let x = cell_of(o.x)
+    let y = cell_of(o.y)
+    let z = cell_of(o.z)
+    let far: f64 = 1000000000.0
+    let sx: i32 = if d.x > 0.0 { 1 } else { -1 }
+    let sy: i32 = if d.y > 0.0 { 1 } else { -1 }
+    let sz: i32 = if d.z > 0.0 { 1 } else { -1 }
+    let ix = if d.x == 0.0 { far } else { (1.0 / d.x).abs() }
+    let iy = if d.y == 0.0 { far } else { (1.0 / d.y).abs() }
+    let iz = if d.z == 0.0 { far } else { (1.0 / d.z).abs() }
+    let tx = (if sx > 0 { x.to_f64() + 1.0 - o.x } else { o.x - x.to_f64() }) * ix
+    let ty = (if sy > 0 { y.to_f64() + 1.0 - o.y } else { o.y - y.to_f64() }) * iy
+    let tz = (if sz > 0 { z.to_f64() + 1.0 - o.z } else { o.z - z.to_f64() }) * iz
+    let t: f64 = 0.0
+    let face: u32 = 3
+    while t <= reach {
+        let b = g.get(x, y, z)
+        if b == core.block.VOID { return .None }
+        if b != core.block.AIR && !core.block.is_water(b) { return .Some(Hit { x, y, z, face, dist: t }) }
+        if tx < ty && tx < tz {
+            t = tx
+            tx += ix
+            x += sx
+            face = if sx > 0 { 0 } else { 1 }
+        } else if ty < tz {
+            t = ty
+            ty += iy
+            y += sy
+            face = if sy > 0 { 2 } else { 3 }
+        } else {
+            t = tz
+            tz += iz
+            z += sz
+            face = if sz > 0 { 4 } else { 5 }
+        }
+    }
+    .None
+}
+
+/// Distance along a ray to a box, if it enters within `reach`.
+pub fn ray_box(o: Vec3, d: Vec3, p: Vec3, half: f64, height: f64, reach: f64) -> Option<f64> {
+    let lo: f64 = 0.0
+    let hi = reach
+    for (a, k, u, v) in [(o.x, d.x, p.x - half, p.x + half), (o.y, d.y, p.y, p.y + height), (o.z, d.z, p.z - half, p.z + half)] {
+        if k.abs() < 0.000000001 {
+            if a < u || a > v { return .None }
+            continue
+        }
+        let s = (u - a) / k
+        let e = (v - a) / k
+        lo = std.f64.max(lo, std.f64.min(s, e))
+        hi = std.f64.min(hi, std.f64.max(s, e))
+    }
+    if lo <= hi { .Some(lo) } else { .None }
+}

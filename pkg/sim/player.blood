@@ -1,0 +1,401 @@
+/// Player movement, survival, digging, placing and fighting.
+namespace sim
+
+@inline(always)
+priv fn Game.down(g: Game, bit: u32) -> bool { g.buttons & bit != 0 && g.screen == CLOSED }
+
+pub fn Game.tick_player(mut g: Game) {
+    if g.immune > 0 { g.immune -= 1 }
+    if g.jump_wait > 0 { g.jump_wait -= 1 }
+    if g.dig_wait > 0 { g.dig_wait -= 1 }
+    if g.use_wait > 0 { g.use_wait -= 1 }
+    if g.charge < 100 { g.charge += 1 }
+    g.walk()
+    g.survive()
+    if g.dead { return }
+    g.attack_or_dig()
+    g.use_item()
+}
+
+priv fn Game.walk(mut g: Game) {
+    let was = g.body.on_ground
+    let wet = g.body.in_water
+    let sneak = g.down(SNEAK)
+    let f: f64 = (if g.down(FORWARD) { 1.0 } else { 0.0 }) - (if g.down(BACK) { 1.0 } else { 0.0 })
+    let s: f64 = (if g.down(RIGHT) { 1.0 } else { 0.0 }) - (if g.down(LEFT) { 1.0 } else { 0.0 })
+    if f <= 0.0 || sneak || g.hunger <= 6 || g.body.blocked { g.sprinting = false } else if g.down(SPRINT) { g.sprinting = true }
+    let k: f64 = if sneak { 0.294 } else { 0.98 }
+    f *= k
+    s *= k
+    let len = (f * f + s * s).sqrt()
+    if len > 1.0 {
+        f /= len
+        s /= len
+    }
+    let boost: f64 = if g.sprinting { 1.3 } else { 1.0 }
+    let accel = if wet { 0.02 } else if was { 0.1 * boost } else { 0.02 * boost }
+    let sin = g.yaw.sin()
+    let cos = g.yaw.cos()
+    let v = g.body.vel
+    v.x += (s * cos - f * sin) * accel
+    v.z += (-s * sin - f * cos) * accel
+    if g.down(JUMP) {
+        if wet {
+            v.y += 0.04
+        } else if was && g.jump_wait == 0 {
+            v.y = 0.42
+            g.jump_wait = 10
+            g.tire(if g.sprinting { 0.2 } else { 0.05 })
+            if g.sprinting {
+                v.x -= sin * 0.2
+                v.z -= cos * 0.2
+            }
+        }
+    } else {
+        g.jump_wait = 0
+    }
+    if sneak && was && v.y <= 0.0 { v = hold_edge(g.grid, g.body.pos, v) }
+    g.body.vel = v
+    let from = g.body.pos
+    g.body.advance(g.grid)
+    let to = g.body.pos
+    if wet && g.body.blocked && !collides(g.grid, Vec3 { x: to.x + v.x, y: to.y + 0.6, z: to.z + v.z }, HALF, TALL) { g.body.vel.y = 0.3 }
+    if g.body.in_water {
+        if !wet && g.fall > 1.0 { g.sound(SND_SPLASH, 0, to) }
+        g.fall = 0.0
+    } else if to.y < from.y {
+        g.fall += from.y - to.y
+    }
+    if g.body.on_ground {
+        if g.fall > 3.0 { g.hurt((g.fall - 3.0).ceil(), .None) }
+        g.fall = 0.0
+    }
+    g.body.settle(was)
+    let moved = ((to.x - from.x) * (to.x - from.x) + (to.z - from.z) * (to.z - from.z)).sqrt()
+    if wet { g.tire(moved * 0.01) } else if g.sprinting { g.tire(moved * 0.1) }
+    if g.body.on_ground && !sneak {
+        g.stride += moved
+        if g.stride > 1.9 {
+            g.stride = 0.0
+            let under = g.grid.get(cell_of(to.x), cell_of(to.y - 0.1), cell_of(to.z))
+            if under != core.block.AIR { g.sound(SND_STEP, material(under), to) }
+        }
+    }
+}
+
+/// Shorten a step until the box still has something under it.
+priv fn hold_edge(g: world.Grid, p: Vec3, want: Vec3) -> Vec3 {
+    let v = want
+    let back: f64 = 0.05
+    while v.x != 0.0 && !collides(g, Vec3 { x: p.x + v.x, y: p.y - 0.6, z: p.z }, HALF, TALL) { v.x = if v.x.abs() <= back { 0.0 } else { v.x - v.x.signum() * back } }
+    while v.z != 0.0 && !collides(g, Vec3 { x: p.x, y: p.y - 0.6, z: p.z + v.z }, HALF, TALL) { v.z = if v.z.abs() <= back { 0.0 } else { v.z - v.z.signum() * back } }
+    while v.x != 0.0 && v.z != 0.0 && !collides(g, Vec3 { x: p.x + v.x, y: p.y - 0.6, z: p.z + v.z }, HALF, TALL) {
+        v.x = if v.x.abs() <= back { 0.0 } else { v.x - v.x.signum() * back }
+        v.z = if v.z.abs() <= back { 0.0 } else { v.z - v.z.signum() * back }
+    }
+    v
+}
+
+pub fn Game.tire(mut g: Game, cost: f64) {
+    g.exhaustion += cost
+    while g.exhaustion >= 4.0 {
+        g.exhaustion -= 4.0
+        if g.saturation > 0.0 { g.saturation = std.f64.max(g.saturation - 1.0, 0.0) } else if g.hunger > 0 { g.hunger -= 1 }
+    }
+}
+
+priv fn Game.survive(mut g: Game) {
+    let e = g.eye()
+    let p = g.body.pos
+    if core.block.is_water(g.grid.get(cell_of(e.x), cell_of(e.y), cell_of(e.z))) {
+        if g.air > 0 { g.air -= 1 } else if g.time % 20 == 0 { g.hurt(2.0, .None) }
+    } else {
+        g.air = std.num.min(g.air + 4, 300)
+    }
+    if p.y < -8.0 { g.hurt(4.0, .None) }
+    if touches_cactus(g.grid, p) { g.hurt(1.0, .None) }
+    g.regen += 1
+    if g.hunger == 20 && g.saturation > 0.0 && g.health < 20.0 {
+        if g.regen >= 10 {
+            g.regen = 0
+            let spend = std.f64.min(g.saturation, 6.0)
+            g.health = std.f64.min(g.health + spend / 6.0, 20.0)
+            g.tire(spend)
+        }
+    } else if g.hunger >= 18 && g.health < 20.0 {
+        if g.regen >= 80 {
+            g.regen = 0
+            g.health = std.f64.min(g.health + 1.0, 20.0)
+            g.tire(6.0)
+        }
+    } else if g.hunger == 0 {
+        if g.regen >= 80 {
+            g.regen = 0
+            if g.health > 1.0 { g.hurt(1.0, .None) }
+        }
+    } else {
+        g.regen = 0
+    }
+}
+
+priv fn touches_cactus(g: world.Grid, p: Vec3) -> bool {
+    let w = HALF + 0.05
+    for z in cell_of(p.z - w)..=cell_of(p.z + w) {
+        for x in cell_of(p.x - w)..=cell_of(p.x + w) {
+            for y in cell_of(p.y - 0.05)..=cell_of(p.y + TALL) { if g.get(x, y, z) == core.block.CACTUS { return true } }
+        }
+    }
+    false
+}
+
+/// Damage the player, with knockback away from `from`.
+pub fn Game.hurt(mut g: Game, amount: f64, from: Option<Vec3>) {
+    if g.immune > 0 || g.dead || amount <= 0.0 { return }
+    g.immune = 10
+    g.health = std.f64.max(g.health - amount, 0.0)
+    g.tire(0.1)
+    g.sound(SND_HURT, 0, g.body.pos)
+    if from is .Some(p) { g.body.vel = knock(g.body.vel, p, g.body.pos, g.body.on_ground) }
+    if g.health > 0.0 { return }
+    g.dead = true
+    g.close_screen()
+    for i in 0..GRID {
+        let a = g.rng.unit() * 0.3 - 0.15
+        let b = g.rng.unit() * 0.3 - 0.15
+        g.drop_at(Vec3 { x: g.body.pos.x, y: g.body.pos.y + 1.0, z: g.body.pos.z }, Vec3 { x: a, y: 0.2, z: b }, g.slots[i], 40)
+        g.slots[i] = core.item.Stack {}
+    }
+}
+
+pub fn knock(v: Vec3, from: Vec3, at: Vec3, ground: bool) -> Vec3 {
+    let dx = at.x - from.x
+    let dz = at.z - from.z
+    let len = std.f64.max((dx * dx + dz * dz).sqrt(), 0.001)
+    Vec3 { x: v.x / 2.0 + dx / len * 0.4, y: if ground { std.f64.min(0.4, v.y / 2.0 + 0.4) } else { v.y }, z: v.z / 2.0 + dz / len * 0.4 }
+}
+
+pub fn Game.respawn(mut g: Game) {
+    if !g.dead { return }
+    g.dead = false
+    g.body = Body { pos: Vec3 { x: g.spawn.x, y: 100.0, z: g.spawn.z }, half: HALF, height: TALL }
+    g.landing = true
+    g.prev = g.body.pos
+    g.health = 20.0
+    g.hunger = 20
+    g.saturation = 5.0
+    g.exhaustion = 0.0
+    g.air = 300
+    g.immune = 60
+}
+
+/// Damage per tick to a block with the given item in hand.
+pub fn dig_speed(b: u8, item: u8, slow: f64) -> f64 {
+    let m = core.block.mining(b)
+    if m.hardness < 0.0 { return 0.0 }
+    if m.hardness == 0.0 { return 1.0 }
+    let speed: f64 = if m.tool != core.block.NO_TOOL && core.item.tool_class(item) == m.tool { core.item.speed(item) } else { 1.0 }
+    speed / slow / m.hardness / (if harvests(b, item) { 30.0 } else { 100.0 })
+}
+
+pub fn harvests(b: u8, item: u8) -> bool {
+    let m = core.block.mining(b)
+    m.level == 0 || (core.item.tool_class(item) == m.tool && core.item.harvest_level(item) >= m.level)
+}
+
+/// What a block leaves behind; 0 for nothing.
+pub fn yields(b: u8, roll: u32) -> u8 {
+    match b {
+        1 => core.block.COBBLE,
+        2 | 32 => core.block.DIRT,
+        9 => if roll % 200 == 0 { core.item.APPLE } else { 0 },
+        10 | 15 | 29 => 0,
+        11 => core.item.COAL,
+        14 => core.item.DIAMOND,
+        27 => core.block.FURNACE,
+        _ => b,
+    }
+}
+
+/// Remove a block and drop what it yields to `item`.
+pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
+    let b = g.grid.get(x, y, z)
+    if !g.set_block(x, y, z, core.block.AIR) { return }
+    g.sound(SND_BREAK, material(b), Vec3 { x: x.to_f64(), y: y.to_f64(), z: z.to_f64() })
+    if b == core.block.FURNACE || b == core.block.FURNACE_LIT {
+        if g.furnace_at(x, y, z) is .Some(i) {
+            let f = g.furnaces[i]
+            for s in f.slots { g.spill(x, y, z, s) }
+            let last = g.furnaces.len() - 1
+            g.furnaces[i] = g.furnaces[last]
+            g.furnaces.truncate(last)
+            if g.screen == FURNACE { g.close_screen() }
+        }
+    }
+    if !harvests(b, item) { return }
+    let id = yields(b, g.rng.next())
+    if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: 1 }) }
+}
+
+/// Use up tool durability in the selected slot.
+priv fn Game.wear(mut g: Game, amount: u16) {
+    let s = g.slots[g.selected]
+    if !core.item.is_tool(s.id) { return }
+    s.dmg += amount
+    if s.dmg >= core.item.durability(s.id) {
+        s = core.item.Stack {}
+        g.sound(SND_SNAP, 0, g.body.pos)
+    }
+    g.slots[g.selected] = s
+}
+
+priv fn Game.attack_or_dig(mut g: Game) {
+    let clicked = g.pressed & ATTACK != 0 && g.screen == CLOSED
+    if !clicked && !g.down(ATTACK) {
+        g.dig = .None
+        g.dig_progress = 0.0
+        return
+    }
+    let e = g.eye()
+    let d = facing(g.yaw, g.pitch)
+    let hit = raycast(g.grid, e, d, REACH)
+    let item = g.slots[g.selected].id
+    if clicked {
+        let best: f64 = if hit is .Some(h) { std.f64.min(h.dist, HIT_REACH) } else { HIT_REACH }
+        let target: Option<u64> = .None
+        for i in 0..g.mobs.len() {
+            let m = g.mobs[i]
+            if m.dying > 0 { continue }
+            if ray_box(e, d, m.body.pos, m.body.half, m.body.height, best) is .Some(t) {
+                best = t
+                target = .Some(i)
+            }
+        }
+        if target is .Some(i) {
+            g.strike(i, item)
+            return
+        }
+        g.charge = 0
+    }
+    let .Some(h) = hit else {
+        g.dig = .None
+        g.dig_progress = 0.0
+        return
+    }
+    let same = if g.dig is .Some(o) { o.x == h.x && o.y == h.y && o.z == h.z } else { false }
+    if !same { g.dig_progress = 0.0 }
+    g.dig = .Some(h)
+    if g.dig_wait > 0 { return }
+    let b = g.grid.get(h.x, h.y, h.z)
+    let slow: f64 = 1.0
+    if core.block.is_water(g.grid.get(cell_of(e.x), cell_of(e.y), cell_of(e.z))) { slow *= 5.0 }
+    if !g.body.on_ground { slow *= 5.0 }
+    let step = dig_speed(b, item, slow)
+    g.dig_progress += step
+    // tolerance for summed fractions
+    if g.dig_progress < 0.999999 {
+        if g.time % 4 == 0 { g.sound(SND_DIG, material(b), g.body.pos) }
+        return
+    }
+    g.pop_block(h.x, h.y, h.z, item)
+    g.tire(0.005)
+    if core.block.mining(b).hardness > 0.0 { g.wear(if core.item.tool_class(item) == core.block.SWORD { 2 } else { 1 }) }
+    g.dig = .None
+    g.dig_progress = 0.0
+    g.dig_wait = if step >= 1.0 { 0 } else { 5 }
+}
+
+/// Ticks for a full-strength swing.
+priv fn swing_ticks(item: u8) -> f64 {
+    let c = core.item.tool_class(item)
+    if c == core.block.SWORD { 12.5 } else if c == core.block.AXE || c == core.block.SHOVEL { 20.0 } else if c == core.block.PICKAXE { 16.7 } else { 5.0 }
+}
+
+priv fn Game.strike(mut g: Game, i: u64, item: u8) {
+    let c = std.f64.min((g.charge.to_f64() + 0.5) / swing_ticks(item), 1.0)
+    g.charge = 0
+    let m = g.mobs[i]
+    if m.hurt > 0 { return }
+    let dmg = core.item.attack_damage(item) * (0.2 + 0.8 * c * c)
+    if c > 0.9 && g.fall > 0.0 && !g.body.on_ground && !g.body.in_water { dmg *= 1.5 }
+    m.body.vel = knock(m.body.vel, g.body.pos, m.body.pos, m.body.on_ground)
+    m.panic = 80
+    g.mobs[i] = m
+    g.damage_mob(i, dmg)
+    g.sound(SND_HIT, 0, m.body.pos)
+    g.tire(0.1)
+    g.wear(if core.item.tool_class(item) == core.block.SWORD { 1 } else { 2 })
+}
+
+priv fn Game.use_item(mut g: Game) {
+    let clicked = g.pressed & USE != 0 && g.screen == CLOSED
+    let s = g.slots[g.selected]
+    if !clicked && !g.down(USE) {
+        g.eating = 0
+        return
+    }
+    if !clicked && g.use_wait > 0 { return }
+    if raycast(g.grid, g.eye(), facing(g.yaw, g.pitch), REACH) is .Some(h) {
+        let b = g.grid.get(h.x, h.y, h.z)
+        if clicked && !g.down(SNEAK) {
+            if b == core.block.TABLE {
+                g.open_screen(TABLE)
+                return
+            }
+            if b == core.block.FURNACE || b == core.block.FURNACE_LIT {
+                if g.furnace_at(h.x, h.y, h.z) is .Some(i) { g.open_furnace = i } else {
+                    g.open_furnace = g.furnaces.len()
+                    g.furnaces.push(Furnace { x: h.x, y: h.y, z: h.z })
+                }
+                g.open_screen(FURNACE)
+                return
+            }
+        }
+        if s.n > 0 && s.id < 64 {
+            if g.place(h, b, s.id) {
+                s.n -= 1
+                g.slots[g.selected] = if s.n == 0 { core.item.Stack {} } else { s }
+            }
+            g.use_wait = 4
+            return
+        }
+    }
+    let (points, sat) = core.item.food(s.id)
+    if points == 0 || s.n == 0 || g.hunger >= 20 {
+        g.eating = 0
+        return
+    }
+    g.eating += 1
+    if g.eating % 4 == 0 { g.sound(SND_EAT, 0, g.body.pos) }
+    if g.eating < 32 { return }
+    g.eating = 0
+    g.hunger = std.num.min(g.hunger + points, 20)
+    g.saturation = std.f64.min(g.saturation + sat, g.hunger.to_f64())
+    s.n -= 1
+    g.slots[g.selected] = if s.n == 0 { core.item.Stack {} } else { s }
+}
+
+priv fn Game.place(mut g: Game, h: Hit, over: u8, id: u8) -> bool {
+    let x = h.x
+    let y = h.y
+    let z = h.z
+    if !core.block.is_replaceable(over) {
+        match h.face {
+            0 => x -= 1,
+            1 => x += 1,
+            2 => y -= 1,
+            3 => y += 1,
+            4 => z -= 1,
+            _ => z += 1,
+        }
+    }
+    if y < 0 || y >= world.H || !core.block.is_replaceable(g.grid.get(x, y, z)) { return false }
+    if core.block.needs_support(id) && !supported(g.grid, id, x, y, z) { return false }
+    if core.block.is_solid(id) {
+        let c = Vec3 { x: x.to_f64() + 0.5, y: y.to_f64(), z: z.to_f64() + 0.5 }
+        if overlap(c, 0.4999, 0.9999, g.body.pos, HALF, TALL) { return false }
+        for m in g.mobs { if overlap(c, 0.4999, 0.9999, m.body.pos, m.body.half, m.body.height) { return false } }
+    }
+    if !g.set_block(x, y, z, id) { return false }
+    g.sound(SND_PLACE, material(id), g.body.pos)
+    true
+}

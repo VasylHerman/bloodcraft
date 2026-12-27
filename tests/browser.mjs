@@ -1,15 +1,79 @@
+// Plays the real page: move, dig, place, craft, save, reload, trap.
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { serve } from '../scripts/serve.mjs'
 mkdirSync('test-results', { recursive: true })
 const s = await serve(0), b = await chromium.launch(), errors = []
-const p = await b.newPage({ viewport: { width: 640, height: 360 } })
+const base = `http://localhost:${s.address().port}/`
+const ctx = await b.newContext({ viewport: { width: 800, height: 600 } })
+const p = await ctx.newPage()
 p.on('pageerror', e => errors.push(e.message))
-await p.goto(`http://localhost:${s.address().port}/?rd=3&seed=1`)
-await p.waitForSelector('body[data-ready],body[data-error]', { timeout: 20000 })
-await p.screenshot({ path: 'test-results/smoke.png' })
-assert.equal(await p.evaluate(() => document.body.dataset.error), undefined)
+const ready = async (page) => {
+  await page.waitForSelector('body[data-ready],body[data-error]', { timeout: 30000 })
+  assert.equal(await page.evaluate(() => document.body.dataset.error), undefined)
+}
+const until = (page, f, arg) => page.waitForFunction(f, arg, { timeout: 15000 })
+
+// menu makes a world
+await p.goto(base)
+await p.waitForSelector('body[data-menu]')
+await p.fill('#seed', '1'); await p.click('#start button')
+await p.waitForURL(/seed=1/)
+await p.goto(`${base}?seed=1&rd=3&debug`)
+await ready(p)
+await p.click('#resume')
+await until(p, () => game.hud()[68] > 1005)
+
+// walk
+const x0 = await p.evaluate(() => [...game.view().slice(0, 3)])
+await p.keyboard.down('KeyS'); await p.waitForTimeout(700); await p.keyboard.up('KeyS')
+const x1 = await p.evaluate(() => [...game.view().slice(0, 3)])
+assert.ok(Math.hypot(x1[0] - x0[0], x1[2] - x0[2]) > 0.8, 'walks')
+
+// dig down, pick it up
+await p.evaluate(() => { game.input.pitch = -1.5 })
+await p.mouse.move(400, 300); await p.mouse.down()
+await until(p, () => game.hud()[9] > 0)
+await until(p, () => (game.hud()[16] & 255) !== 0)
+await p.mouse.up()
+await p.screenshot({ path: 'test-results/play.png' })
+const dug = await p.evaluate(() => game.hud()[16])
+
+// logs to planks by hand
+await p.evaluate(() => {
+  const { w, h, saveBuf, SAVE } = game, n = w.e.bc_save(h, saveBuf, SAVE), d = w.view('u32', saveBuf, SAVE)
+  d[19 + 1] = 8 | 3 << 8; d[19 + 2] = 25 | 1 << 8
+  if (!w.e.bc_load(h, saveBuf, n)) throw Error('load')
+})
+await p.keyboard.press('KeyE')
+await p.waitForSelector('#panel [data-slot="45"]')
+await p.click('#panel [data-slot="1"]'); await p.click('#panel [data-slot="36"]')
+await until(p, () => game.hud()[16 + 45] === (5 | 4 << 8))
+await p.click('#panel [data-slot="45"]', { modifiers: ['Shift'] })
+await until(p, () => [...game.hud().slice(16, 52)].some(x => x === (5 | 12 << 8)))
+await p.screenshot({ path: 'test-results/inventory.png' })
+await p.keyboard.press('KeyE')
+await until(p, () => game.hud()[4] === 0)
+
+// save and reload: same place, same items, hole still there
+const before = await p.evaluate(async () => { await game.save(); return { hud: [...game.hud().slice(16, 52)], view: [...game.view().slice(0, 3)] } })
+await p.reload(); await ready(p)
+const after = await p.evaluate(() => ({ hud: [...game.hud().slice(16, 52)], view: [...game.view().slice(0, 3)] }))
+assert.deepEqual(after.hud, before.hud)
+for (let i = 0; i < 3; i++) assert.ok(Math.abs(after.view[i] - before.view[i]) < 0.7, `position ${i}: ${after.view} vs ${before.view}`)
+await p.click('#resume'); await p.waitForTimeout(400)
+assert.ok(await p.evaluate(y => game.view()[1] <= y + 0.05, before.view[1]), 'the hole was saved')
+assert.ok(dug & 255)
+
+// a trap stops the game, shows the error and leaves the save alone
+await p.evaluate(() => { game.len.hud = 8 })
+await p.waitForSelector('#error:not([hidden])')
+assert.match(await p.textContent('#message'), /wasm trap/)
+await p.screenshot({ path: 'test-results/trap.png' })
+await p.goto(`${base}?seed=1&rd=3&debug`); await ready(p)
+assert.deepEqual(await p.evaluate(() => [...game.hud().slice(16, 52)]), before.hud)
+
 await b.close(); s.close()
 assert.deepEqual(errors, [])
 console.log('browser: ok')

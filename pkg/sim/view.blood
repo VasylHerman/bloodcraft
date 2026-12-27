@@ -1,0 +1,152 @@
+/// Read-only snapshots for the renderer and HUD.
+namespace sim
+
+/// Floats per box: pivot xyz, yaw, offset xyz, pitch, half xyz, tile, front tile, sky, block, tint.
+pub const BOX: u64 = 16
+/// Tiles, matching `mesh.art`; checked by a test in pkg/wasm.
+pub const SKIN: f32 = 61.0
+pub const CRACK: f32 = 68.0
+
+priv fn mixd(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+priv fn between(a: Vec3, b: Vec3, t: f64) -> Vec3 { Vec3 { x: mixd(a.x, b.x, t), y: mixd(a.y, b.y, t), z: mixd(a.z, b.z, t) } }
+
+/// Eye position, darkness, time of day, light and state for one frame, `t` of the way into the tick.
+pub fn Game.view(g: Game, t: f64, mut out: [f64]) requires out.len() >= 12 {
+    let p = between(g.prev, g.body.pos, t)
+    let e = Vec3 { x: p.x, y: p.y + EYE - (if g.buttons & SNEAK != 0 && g.screen == CLOSED { 0.12 } else { 0.0 }), z: p.z }
+    let (x, y, z) = (cell_of(e.x), cell_of(e.y), cell_of(e.z))
+    out[0] = e.x
+    out[1] = e.y
+    out[2] = e.z
+    out[3] = darkness(g.time)
+    out[4] = ((g.time % DAY).to_f64() + t) / DAY.to_f64()
+    out[5] = if core.block.is_water(g.grid.get(x, y, z)) { 1.0 } else { 0.0 }
+    out[6] = (g.grid.light_at(x, y, z) >> 4).to_f64()
+    out[7] = if g.sprinting { 1.0 } else { 0.0 }
+    out[8] = g.immune.to_f64()
+    out[9] = (g.grid.light_at(x, y, z) & 15).to_f64()
+    out[10] = g.pitch
+    out[11] = g.yaw
+}
+
+pub const HUD_WORDS: u64 = 80
+
+priv fn pack(s: core.item.Stack) -> u32 { s.id.to_u32() | (s.n.to_u32() << 8) | (s.dmg.to_u32() << 16) }
+priv fn milli(a: f64) -> u32 { (std.f64.clamp(a, 0.0, 1.0) * 1000.0).to_u32() }
+
+/// Words: health, hunger, air, selected, screen, dead, held, burn, cook, dig, has target, target xyz,
+/// eating, charge, then 49 slots from word 16, then mob, drop and queued update counts.
+pub fn Game.hud(g: Game, mut out: [u32]) requires out.len() >= HUD_WORDS {
+    out[0] = g.health.ceil().to_u32()
+    out[1] = g.hunger
+    out[2] = g.air
+    out[3] = g.selected.to_u32()
+    out[4] = g.screen
+    out[5] = if g.dead { 1 } else { 0 }
+    out[6] = pack(g.held)
+    out[7] = 0
+    out[8] = 0
+    if g.screen == FURNACE && g.open_furnace < g.furnaces.len() {
+        let f = g.furnaces[g.open_furnace]
+        if f.burn_max > 0 { out[7] = milli(f.burn.to_f64() / f.burn_max.to_f64()) }
+        out[8] = milli(f.cook.to_f64() / COOK_TICKS.to_f64())
+    }
+    out[9] = milli(g.dig_progress)
+    out[10] = 0
+    if g.screen == CLOSED && !g.dead {
+        if raycast(g.grid, g.eye(), facing(g.yaw, g.pitch), REACH) is .Some(h) {
+            out[10] = 1
+            out[11] = h.x.to_u32()
+            out[12] = h.y.to_u32()
+            out[13] = h.z.to_u32()
+        }
+    }
+    out[14] = g.eating
+    out[15] = g.charge
+    for i in 0..SLOTS { out[16 + i] = pack(g.slots[i]) }
+    out[65] = g.mobs.len().to_u32()
+    out[66] = g.drops.len().to_u32()
+    out[67] = g.updates.list.len().to_u32()
+    out[68] = g.time.to_u32()
+}
+
+@derive(Copy)
+struct Part { px: f64, py: f64, pz: f64, oy: f64, oz: f64, hx: f64, hy: f64, hz: f64, pitch: f64, tile: f32, front: f32 }
+
+@derive(Copy)
+struct Pose { pos: Vec3, yaw: f64, light: u32, tint: f32 }
+
+priv fn put(mut out: [f32], mut n: u64, e: Pose, p: Part) {
+    if (n + 1) * BOX > out.len() { return }
+    let s = e.yaw.sin()
+    let c = e.yaw.cos()
+    let v: [f32; 16] = [
+        (e.pos.x + p.px * c + p.pz * s).to_f32(), (e.pos.y + p.py).to_f32(), (e.pos.z - p.px * s + p.pz * c).to_f32(), e.yaw.to_f32(),
+        0.0, p.oy.to_f32(), p.oz.to_f32(), p.pitch.to_f32(),
+        p.hx.to_f32(), p.hy.to_f32(), p.hz.to_f32(), p.tile,
+        p.front, (e.light >> 4).to_f32(), (e.light & 15).to_f32(), e.tint,
+    ]
+    for i in 0..BOX { out[n * BOX + i] = v[i] }
+    n += 1
+}
+
+/// Boxes for mobs and drops. `icon` maps an item to its tile. Returns the box count.
+pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
+    let n: u64 = 0
+    for m in g.mobs {
+        let pos = between(m.prev, m.body.pos, t)
+        let turn = m.yaw - m.prev_yaw
+        let e = Pose {
+            pos,
+            yaw: m.prev_yaw + turn * t,
+            light: g.grid.light_at(cell_of(pos.x), cell_of(pos.y + 0.5), cell_of(pos.z)),
+            tint: if m.hurt > 0 || m.dying > 0 { 1.0 } else { 0.0 },
+        }
+        let a = m.phase.sin() * 0.8 * m.pace
+        if m.kind == PIG {
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.6, pz: 0.05, oy: 0.0, oz: 0.0, hx: 0.31, hy: 0.25, hz: 0.45, pitch: 0.0, tile: SKIN, front: SKIN })
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.72, pz: -0.6, oy: 0.0, oz: 0.0, hx: 0.25, hy: 0.25, hz: 0.25, pitch: 0.0, tile: SKIN, front: SKIN + 1.0 })
+            for k in 0..4u32 {
+                let x = if k & 1 == 0 { 0.18 } else { -0.18 }
+                let z = if k < 2 { -0.28 } else { 0.38 }
+                let w = if k == 0 || k == 3 { a } else { -a }
+                put(mut out, mut n, e, Part { px: x, py: 0.37, pz: z, oy: -0.185, oz: 0.0, hx: 0.12, hy: 0.185, hz: 0.12, pitch: w, tile: SKIN, front: SKIN })
+            }
+        } else {
+            put(mut out, mut n, e, Part { px: 0.0, py: 1.7, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.24, hz: 0.24, pitch: 0.0, tile: SKIN + 2.0, front: SKIN + 5.0 })
+            put(mut out, mut n, e, Part { px: 0.0, py: 1.1, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.36, hz: 0.12, pitch: 0.0, tile: SKIN + 3.0, front: SKIN + 3.0 })
+            for k in 0..2u32 {
+                let x = if k == 0 { 0.12 } else { -0.12 }
+                let w = if k == 0 { a } else { -a }
+                put(mut out, mut n, e, Part { px: x, py: 0.74, pz: 0.0, oy: -0.37, oz: 0.0, hx: 0.118, hy: 0.37, hz: 0.118, pitch: w, tile: SKIN + 4.0, front: SKIN + 4.0 })
+                put(mut out, mut n, e, Part { px: x * 3.0, py: 1.38, pz: 0.0, oy: -0.3, oz: 0.0, hx: 0.115, hy: 0.36, hz: 0.115, pitch: 1.45 + w * 0.15, tile: SKIN + 2.0, front: SKIN + 2.0 })
+            }
+        }
+    }
+    for d in g.drops {
+        let pos = between(d.prev, d.body.pos, t)
+        let age = d.age.to_f64() + t
+        let tile = icon(d.s.id).to_f32()
+        let cube = d.s.id < 64 && core.block.is_solid(d.s.id)
+        let e = Pose { pos, yaw: age * 0.05, light: g.grid.light_at(cell_of(pos.x), cell_of(pos.y + 0.2), cell_of(pos.z)), tint: 0.0 }
+        let y = 0.2 + (age * 0.1).sin() * 0.06
+        let h: f64 = if cube { 0.125 } else { 0.2 }
+        put(mut out, mut n, e, Part { px: 0.0, py: y, pz: 0.0, oy: 0.0, oz: 0.0, hx: h, hy: h, hz: if cube { h } else { 0.015 }, pitch: 0.0, tile, front: tile })
+    }
+    if g.dig is .Some(h) && g.dig_progress > 0.0 {
+        let pos = Vec3 { x: h.x.to_f64() + 0.5, y: h.y.to_f64(), z: h.z.to_f64() + 0.5 }
+        let tile = CRACK + (std.f64.min(g.dig_progress, 0.99) * 4.0).floor().to_f32()
+        let (x, y, z) = (h.x, h.y, h.z)
+        match h.face {
+            0 => x -= 1,
+            1 => x += 1,
+            2 => y -= 1,
+            3 => y += 1,
+            4 => z -= 1,
+            _ => z += 1,
+        }
+        let e = Pose { pos, yaw: 0.0, light: g.grid.light_at(x, y, z), tint: 0.0 }
+        put(mut out, mut n, e, Part { px: 0.0, py: 0.5, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.502, hy: 0.502, hz: 0.502, pitch: 0.0, tile, front: tile })
+    }
+    n
+}

@@ -1,0 +1,166 @@
+/// Scheduled block updates: water, falling blocks and support.
+namespace sim
+
+@derive(Copy)
+pub struct Update { x: i32, y: i32, z: i32, due: u64 }
+
+pub struct Updates {
+    list: Vec<Update>
+    /// One bit per grid cell, so a cell is queued once.
+    queued: Vec<u8>
+}
+
+pub fn Updates.new(g: world.Grid) -> Updates {
+    Updates { list: Vec.with_capacity<Update>(4096), queued: Vec.filled<u8>(g.blocks.len() / 8, 0) }
+}
+
+const SIDES: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+
+priv fn Updates.push(mut u: Updates, g: world.Grid, x: i32, y: i32, z: i32, due: u64) {
+    let i = g.index(x, y, z)
+    let bit: u8 = 1 << (i & 7).to_u8()
+    if u.queued[i >> 3] & bit != 0 { return }
+    u.queued[i >> 3] |= bit
+    u.list.push(Update { x, y, z, due })
+}
+
+/// React to a change at a cell: queue it and its neighbours where they care.
+pub fn Game.touch(mut g: Game, x: i32, y: i32, z: i32) {
+    for (dx, dy, dz) in [(0i32, 0i32, 0i32), (-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)] {
+        let yy = y + dy
+        if yy < 0 || yy >= world.H { continue }
+        let b = g.grid.get(x + dx, yy, z + dz)
+        if core.block.is_water(b) {
+            g.updates.push(g.grid, x + dx, yy, z + dz, g.time + 5)
+        } else if core.block.falls(b) {
+            g.updates.push(g.grid, x + dx, yy, z + dz, g.time + 2)
+        } else if core.block.needs_support(b) && !supported(g.grid, b, x + dx, yy, z + dz) {
+            g.updates.push(g.grid, x + dx, yy, z + dz, g.time + 1)
+        }
+    }
+}
+
+pub fn supported(g: world.Grid, b: u8, x: i32, y: i32, z: i32) -> bool {
+    let under = g.get(x, y - 1, z)
+    if b == core.block.CACTUS { return under == core.block.CACTUS || under == core.block.SAND }
+    if b == core.block.TORCH { return core.block.is_solid(under) }
+    under == core.block.GRASS || under == core.block.DIRT || under == core.block.SNOW_GRASS
+}
+
+/// Set a block and wake its surroundings.
+pub fn Game.set_block(mut g: Game, x: i32, y: i32, z: i32, b: u8) -> bool {
+    if !g.grid.set(x, y, z, b) { return false }
+    g.touch(x, y, z)
+    true
+}
+
+pub fn Game.run_updates(mut g: Game) {
+    let n = g.updates.list.len()
+    let keep: u64 = 0
+    for i in 0..n {
+        let u = g.updates.list[i]
+        if u.due > g.time {
+            g.updates.list[keep] = u
+            keep += 1
+            continue
+        }
+        let c = g.grid.index(u.x, u.y, u.z)
+        g.updates.queued[c >> 3] &= ~(1u8 << (c & 7).to_u8())
+        g.update_cell(u.x, u.y, u.z)
+    }
+    // updates queued meanwhile sit behind the first n
+    for i in n..g.updates.list.len() {
+        g.updates.list[keep] = g.updates.list[i]
+        keep += 1
+    }
+    g.updates.list.truncate(keep)
+}
+
+priv fn Game.update_cell(mut g: Game, x: i32, y: i32, z: i32) {
+    let b = g.grid.get(x, y, z)
+    if core.block.is_water(b) {
+        g.flow(x, y, z, b)
+    } else if core.block.falls(b) {
+        if y > 0 && core.block.is_replaceable(g.grid.get(x, y - 1, z)) {
+            let _ = g.set_block(x, y, z, core.block.AIR)
+            let _ = g.set_block(x, y - 1, z, b)
+        }
+    } else if core.block.needs_support(b) && !supported(g.grid, b, x, y, z) {
+        g.pop_block(x, y, z, 0)
+    }
+}
+
+/// Spread distance of water: 0 for a source or a fall, else its level.
+priv fn reach_of(b: u8) -> u8 { if b == core.block.WATER_FALL { 0 } else { b - core.block.WATER } }
+
+/// What a flowing cell should be, given its neighbours. `AIR` when it dries up.
+priv fn settle_level(g: world.Grid, x: i32, y: i32, z: i32) -> u8 {
+    let sources: u32 = 0
+    let best: u8 = 8
+    for (dx, dz) in SIDES {
+        let b = g.get(x + dx, y, z + dz)
+        if !core.block.is_water(b) { continue }
+        if b == core.block.WATER { sources += 1 }
+        best = std.num.min(best, reach_of(b) + 1)
+    }
+    if sources >= 2 {
+        let under = g.get(x, y - 1, z)
+        if under == core.block.WATER || core.block.is_solid(under) { return core.block.WATER }
+    }
+    if core.block.is_water(g.get(x, y + 1, z)) { return core.block.WATER_FALL }
+    if best > 7 { core.block.AIR } else { core.block.WATER + best }
+}
+
+priv fn open_below(g: world.Grid, x: i32, y: i32, z: i32) -> bool { y > 0 && core.block.is_replaceable(g.get(x, y - 1, z)) }
+
+/// Steps from a cell to the nearest drop, up to 4, never turning straight back.
+priv fn drop_distance(g: world.Grid, x: i32, y: i32, z: i32, from: u64, depth: u32) -> u32 {
+    if open_below(g, x, y, z) { return depth }
+    if depth >= 4 { return 1000 }
+    let best: u32 = 1000
+    for k in 0..4u64 {
+        if k == from { continue }
+        let (dx, dz) = SIDES[k]
+        let b = g.get(x + dx, y, z + dz)
+        if !core.block.is_replaceable(b) || b == core.block.WATER { continue }
+        best = std.num.min(best, drop_distance(g, x + dx, y, z + dz, k ^ 1, depth + 1))
+    }
+    best
+}
+
+priv fn Game.flow(mut g: Game, x: i32, y: i32, z: i32, was: u8) {
+    let b = was
+    if b != core.block.WATER {
+        let next = settle_level(g.grid, x, y, z)
+        if next != b {
+            let _ = g.set_block(x, y, z, next)
+            if next == core.block.AIR { return }
+            b = next
+        }
+    }
+    let under = g.grid.get(x, y - 1, z)
+    if y > 0 && core.block.is_replaceable(under) && !(under == core.block.WATER || under == core.block.WATER_FALL) {
+        let _ = g.set_block(x, y - 1, z, core.block.WATER_FALL)
+        return
+    }
+    if b != core.block.WATER && core.block.is_water(under) { return }
+    let level = reach_of(b) + 1
+    if level > 7 { return }
+    let dist: [u32; 4] = [2000; 4]
+    let best: u32 = 2000
+    for k in 0..4u64 {
+        let (dx, dz) = SIDES[k]
+        let n = g.grid.get(x + dx, y, z + dz)
+        if !core.block.is_replaceable(n) || n == core.block.WATER || n == core.block.WATER_FALL { continue }
+        dist[k] = drop_distance(g.grid, x + dx, y, z + dz, k ^ 1, 1)
+        best = std.num.min(best, dist[k])
+    }
+    if best == 2000 { return }
+    for k in 0..4u64 {
+        if dist[k] != best { continue }
+        let (dx, dz) = SIDES[k]
+        let n = g.grid.get(x + dx, y, z + dz)
+        if core.block.is_water(n) && reach_of(n) <= level { continue }
+        let _ = g.set_block(x + dx, y, z + dz, core.block.WATER + level)
+    }
+}

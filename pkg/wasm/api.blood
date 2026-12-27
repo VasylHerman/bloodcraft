@@ -33,15 +33,6 @@ pub fn bc_init(seed: u32, radius: i32) -> u64 { std.hot.box_new<sim.Game>(sim.Ga
 @export("bc_free")
 pub fn bc_free(h: u64) -> bool { std.hot.try_box_drop<sim.Game>(h) }
 
-@export("bc_move")
-pub fn bc_move(h: u64, x: f64, y: f64, z: f64) {
-    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return }
-    defer { std.hot.box_put<sim.Game>(h, move g) }
-    g.x = x
-    g.y = y
-    g.z = z
-}
-
 /// Next chunk to generate or load, written as cx, cz. Returns 0 when there is none.
 @export("bc_next_chunk")
 pub fn bc_next_chunk(h: u64, mut at: [i32]) -> u32 {
@@ -57,12 +48,13 @@ pub fn bc_next_chunk(h: u64, mut at: [i32]) -> u32 {
 
 /// Install a chunk. Ignored if it is no longer wanted.
 @export("bc_put_chunk")
-pub fn bc_put_chunk(h: u64, cx: i32, cz: i32, cells: [u8]) -> u32 {
+pub fn bc_put_chunk(h: u64, cx: i32, cz: i32, cells: [u8], saved: u32) -> u32 {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
     defer { std.hot.box_put<sim.Game>(h, move g) }
     let s = g.grid.slot(cx, cz)
     if g.grid.state[s] != world.PENDING || g.grid.cx[s] != cx || g.grid.cz[s] != cz { return 0 }
     g.grid.insert(cx, cz, cells)
+    if saved != 0 { g.wake_chunk(cx, cz) }
     1
 }
 
@@ -73,7 +65,7 @@ pub fn bc_next_mesh(h: u64, mut at: [i32], mut blocks: [u8], mut light: [u8]) ->
     defer { std.hot.box_put<sim.Game>(h, move g) }
     let cx = g.cx()
     let cz = g.cz()
-    let cy = sim.cell_of(g.y) >> 4
+    let cy = sim.cell_of(g.body.pos.y) >> 4
     let .Some(c) = g.stream.next_mesh(mut g.grid, cx, cy, cz) else { return 0 }
     at[0] = c.0
     at[1] = c.1
@@ -92,4 +84,93 @@ pub fn bc_next_unload(h: u64, mut at: [i32]) -> u32 {
     at[0] = c.0
     at[1] = c.1
     1
+}
+
+/// One 50 ms step with the current input. `pressed` holds buttons that went down since the last tick.
+@export("bc_tick")
+pub fn bc_tick(h: u64, buttons: u32, pressed: u32, yaw: f64, pitch: f64, selected: u32) {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.buttons = buttons
+    g.pressed = pressed
+    g.yaw = yaw
+    g.pitch = std.f64.clamp(pitch, -1.57, 1.57)
+    if selected < 9 { g.selected = selected.to_u64() }
+    g.tick()
+}
+
+/// kind 0: click slot `a` with `b` (0 left, 1 right, 2 quick move); 1: open the pocket screen;
+/// 2: close; 3: respawn; 4: throw one item, or all if `a` is not 0.
+@export("bc_act")
+pub fn bc_act(h: u64, kind: u32, a: u32, b: u32) {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    match kind {
+        0 => g.click(a.to_u64(), b),
+        1 => if !g.dead { g.open_screen(sim.POCKET) },
+        2 => g.close_screen(),
+        3 => g.respawn(),
+        4 => g.throw_selected(a != 0),
+        _ => {},
+    }
+}
+
+/// Snapshot for one frame, `t` of the way into the tick. Returns the number of boxes.
+@export("bc_frame")
+pub fn bc_frame(h: u64, t: f64, mut view: [f64], mut hud: [u32], mut boxes: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.view(t, mut view)
+    g.hud(mut hud)
+    g.boxes(t, mesh.art.icon, mut boxes).to_u32()
+}
+
+/// Take pending sounds, `kind | arg << 8 | volume << 16`.
+@export("bc_events")
+pub fn bc_events(h: u64, mut out: [u32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let n = std.num.min(out.len(), g.events.len())
+    for i in 0..n { out[i] = g.events[i] }
+    g.events.clear()
+    n.to_u32()
+}
+
+/// Encode one edited chunk, written as cx, cz. Returns its length, or 0 when all are saved.
+@export("bc_next_save")
+pub fn bc_next_save(h: u64, mut at: [i32], mut cells: [u8], mut out: [u8]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    let .Some(c) = g.next_save(mut cells, mut out) else { return 0 }
+    at[0] = c.0
+    at[1] = c.1
+    c.2.to_u32()
+}
+
+@export("bc_save")
+pub fn bc_save(h: u64, mut out: [u32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return 0 }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.save(mut out).to_u32()
+}
+
+@export("bc_load")
+pub fn bc_load(h: u64, data: [u32]) -> bool {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return false }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.load(data)
+}
+
+/// Per item id: tile, and durability in the high half.
+@export("bc_items")
+pub fn bc_items(mut out: [u32]) {
+    for i in 0..out.len() {
+        let id = i.to_u8()
+        let known = (i > 0 && id < core.block.COUNT) || (i >= 64 && id <= core.item.ROTTEN) || core.item.is_tool(id)
+        out[i] = if known { mesh.art.icon(id) | (if core.item.is_tool(id) { core.item.durability(id).to_u32() << 16 } else { 0 }) } else { 0 }
+    }
+}
+
+test "tile numbers agree" {
+    assert sim.SKIN == mesh.art.SKIN_TILES.to_f32() && sim.CRACK == mesh.art.CRACK_TILES.to_f32()
 }

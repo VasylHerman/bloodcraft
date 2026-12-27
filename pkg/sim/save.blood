@@ -1,0 +1,119 @@
+/// Player save: a flat list of words. Chunks are saved separately by `world.encode`.
+namespace sim
+
+const SAVE_VERSION: u32 = 1
+const STACKS: u64 = 45
+const FIXED: u64 = 65
+const FURNACE_WORDS: u64 = 9
+const MAX_FURNACES: u64 = 1024
+pub const SAVE_WORDS: u64 = 9280
+
+priv fn put_f64(mut out: [u32], at: u64, v: f64) {
+    let b = v.to_bits()
+    out[at] = b.to_u32()
+    out[at + 1] = (b >> 32).to_u32()
+}
+priv fn get_f64(d: [u32], at: u64) -> f64 { std.f64.from_bits(d[at].to_u64() | (d[at + 1].to_u64() << 32)) }
+
+priv fn unpack(w: u32) -> core.item.Stack {
+    let s = core.item.Stack { id: w.to_u8(), n: (w >> 8).to_u8(), dmg: (w >> 16).to_u16() }
+    let known = (s.id > 0 && s.id < core.block.COUNT) || (s.id >= 64 && s.id <= core.item.ROTTEN) || core.item.is_tool(s.id)
+    if !known || s.n == 0 || s.n > core.item.max_stack(s.id) { core.item.Stack {} } else { s }
+}
+
+/// Returns the number of words written.
+pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORDS {
+    out[0] = SAVE_VERSION
+    out[1] = g.seed
+    out[2] = g.time.to_u32()
+    out[3] = (g.time >> 32).to_u32()
+    put_f64(mut out, 4, g.body.pos.x)
+    put_f64(mut out, 6, g.body.pos.y)
+    put_f64(mut out, 8, g.body.pos.z)
+    put_f64(mut out, 10, g.health)
+    put_f64(mut out, 12, g.saturation)
+    out[14] = g.hunger
+    out[15] = g.selected.to_u32()
+    out[16] = (if g.dead { 1 } else { 0 }) | (if g.landing { 2 } else { 0 })
+    let n = std.num.min(g.furnaces.len(), MAX_FURNACES)
+    out[17] = n.to_u32()
+    out[18] = cell_of(g.spawn.x).to_u32()
+    for i in 0..STACKS { out[19 + i] = pack(g.slots[i]) }
+    out[19 + STACKS] = pack(g.held)
+    for i in 0..n {
+        let f = g.furnaces[i]
+        let at = FIXED + 1 + i * FURNACE_WORDS
+        out[at] = f.x.to_u32()
+        out[at + 1] = f.y.to_u32()
+        out[at + 2] = f.z.to_u32()
+        for k in 0..3u64 { out[at + 3 + k] = pack(f.slots[k]) }
+        out[at + 6] = f.burn
+        out[at + 7] = f.burn_max
+        out[at + 8] = f.cook
+    }
+    out[FIXED] = cell_of(g.spawn.z).to_u32()
+    FIXED + 1 + n * FURNACE_WORDS
+}
+
+/// Restore a save made with the same seed. Returns false, changing nothing, if it is malformed.
+pub fn Game.load(mut g: Game, d: [u32]) -> bool {
+    if d.len() < FIXED + 1 || d[0] != SAVE_VERSION || d[1] != g.seed { return false }
+    let n = d[17].to_u64()
+    if n > MAX_FURNACES || d.len() != FIXED + 1 + n * FURNACE_WORDS { return false }
+    let pos = Vec3 { x: get_f64(d, 4), y: get_f64(d, 6), z: get_f64(d, 8) }
+    let health = get_f64(d, 10)
+    let saturation = get_f64(d, 12)
+    if !(pos.x.abs() < 30000000.0 && pos.z.abs() < 30000000.0 && pos.y.abs() < 1000.0) { return false }
+    if !(health >= 0.0 && health <= 20.0 && saturation >= 0.0 && saturation <= 20.0) || d[14] > 20 || d[15] > 8 { return false }
+    g.time = d[2].to_u64() | (d[3].to_u64() << 32)
+    g.body = Body { pos, half: HALF, height: TALL }
+    g.prev = pos
+    g.spawn = Vec3 { x: d[18].to_i32().to_f64() + 0.5, y: 100.0, z: d[FIXED].to_i32().to_f64() + 0.5 }
+    g.health = health
+    g.saturation = saturation
+    g.hunger = d[14]
+    g.selected = d[15].to_u64()
+    g.dead = d[16] & 1 != 0
+    g.landing = d[16] & 2 != 0
+    for i in 0..STACKS { g.slots[i] = unpack(d[19 + i]) }
+    g.held = unpack(d[19 + STACKS])
+    // items left in the grid or the hand go back
+    g.close_screen()
+    g.furnaces.clear()
+    for i in 0..n {
+        let at = FIXED + 1 + i * FURNACE_WORDS
+        g.furnaces.push(Furnace {
+            x: d[at].to_i32(),
+            y: d[at + 1].to_i32(),
+            z: d[at + 2].to_i32(),
+            slots: [unpack(d[at + 3]), unpack(d[at + 4]), unpack(d[at + 5])],
+            burn: d[at + 6],
+            burn_max: d[at + 7],
+            cook: d[at + 8],
+        })
+    }
+    true
+}
+
+/// Encode one edited chunk and clear its flag: (cx, cz, length).
+pub fn Game.next_save(mut g: Game, mut cells: [u8], mut out: [u8]) -> Option<(i32, i32, u64)> {
+    for s in 0..g.grid.edited.len() {
+        if g.grid.edited[s] == 0 { continue }
+        g.grid.edited[s] = 0
+        g.grid.extract(s, mut cells)
+        return .Some((g.grid.cx[s], g.grid.cz[s], world.encode(cells, mut out)))
+    }
+    .None
+}
+
+/// Wake flowing water and loose sand after loading an edited chunk.
+pub fn Game.wake_chunk(mut g: Game, cx: i32, cz: i32) {
+    for z in 0..16i32 {
+        for x in 0..16i32 {
+            for y in 1..world.H {
+                let b = g.grid.get(cx * 16 + x, y, cz * 16 + z)
+                if (core.block.is_water(b) && b != core.block.WATER) || core.block.falls(b) { g.touch(cx * 16 + x, y, cz * 16 + z) }
+            }
+        }
+    }
+}

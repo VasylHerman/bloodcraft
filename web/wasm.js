@@ -1,6 +1,6 @@
 // Module loading and linear-memory helpers, shared by the page and the workers.
-const TRAPS = { 1: 'integer overflow', 4: 'index out of bounds', 9: 'null pointer' }
-const KINDS = { u8: Uint8Array, u32: Uint32Array, i32: Int32Array, f32: Float32Array }
+const TRAPS = { 1: 'integer overflow', 2: 'division by zero', 3: 'shift out of range', 4: 'index out of bounds', 5: 'requires violated', 6: 'ensures violated', 9: 'assertion failed', 11: 'heap budget exceeded', 18: 'use after free', 19: 'double free' }
+const KINDS = { u8: Uint8Array, u32: Uint32Array, i32: Int32Array, f32: Float32Array, f64: Float64Array }
 
 export function open(module) {
   if (WebAssembly.Module.imports(module).length) throw Error('unexpected wasm imports')

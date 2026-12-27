@@ -1,19 +1,253 @@
-/// Whole game state.
+/// Whole game state and the 20 Hz tick.
 namespace sim
+
+/// Bits of `Game.buttons`.
+pub const FORWARD: u32 = 1
+pub const BACK: u32 = 2
+pub const LEFT: u32 = 4
+pub const RIGHT: u32 = 8
+pub const JUMP: u32 = 16
+pub const SNEAK: u32 = 32
+pub const SPRINT: u32 = 64
+pub const ATTACK: u32 = 128
+pub const USE: u32 = 256
+
+/// Sound events: `kind | arg << 8 | volume << 16`.
+pub const SND_DIG: u32 = 1
+pub const SND_BREAK: u32 = 2
+pub const SND_PLACE: u32 = 3
+pub const SND_STEP: u32 = 4
+pub const SND_HURT: u32 = 5
+pub const SND_PIG: u32 = 6
+pub const SND_ZOMBIE: u32 = 7
+pub const SND_EAT: u32 = 8
+pub const SND_PICKUP: u32 = 9
+pub const SND_SPLASH: u32 = 10
+pub const SND_HIT: u32 = 11
+pub const SND_SNAP: u32 = 12
+
+pub const DAY: u64 = 24000
+
+@derive(Copy)
+pub struct Drop { pub body: Body, pub prev: Vec3, pub s: core.item.Stack, pub age: u32 = 0, pub delay: u32 = 10 }
 
 pub struct Game {
     pub seed: u32
     pub grid: world.Grid
     pub stream: Stream
-    pub x: f64
-    pub y: f64
-    pub z: f64
+    pub updates: Updates
+    pub time: u64
+    pub rng: core.Rng
+    pub events: Vec<u32>
+
+    pub body: Body
+    pub prev: Vec3
+    pub yaw: f64 = 0.0
+    pub pitch: f64 = 0.0
+    pub buttons: u32 = 0
+    /// Buttons pressed since the last tick, so quick clicks are not lost.
+    pub pressed: u32 = 0
+    pub spawn: Vec3
+    /// Waiting for terrain before standing the player on it.
+    pub landing: bool = true
+
+    pub health: f64 = 20.0
+    pub hunger: u32 = 20
+    pub saturation: f64 = 5.0
+    pub exhaustion: f64 = 0.0
+    pub air: u32 = 300
+    pub fall: f64 = 0.0
+    pub immune: u32 = 0
+    pub dead: bool = false
+    pub sprinting: bool = false
+    regen: u32 = 0
+    jump_wait: u32 = 0
+    stride: f64 = 0.0
+
+    pub dig: Option<Hit> = .None
+    pub dig_progress: f64 = 0.0
+    dig_wait: u32 = 0
+    use_wait: u32 = 0
+    pub eating: u32 = 0
+    pub charge: u32 = 100
+
+    pub selected: u64 = 0
+    pub slots: [core.item.Stack; 49] = [core.item.Stack {}; 49]
+    pub held: core.item.Stack = core.item.Stack {}
+    pub screen: u32 = 0
+    pub open_furnace: u64 = 0
+    pub furnaces: Vec<Furnace>
+
+    pub drops: Vec<Drop>
+    pub mobs: Vec<Mob>
+    pub paths: Pathfinder
+}
+
+const HALF: f64 = 0.3
+const TALL: f64 = 1.8
+pub const EYE: f64 = 1.62
+pub const REACH: f64 = 4.5
+pub const HIT_REACH: f64 = 3.0
+
+/// Nearest dry column to the origin.
+priv fn find_spawn(seed: u32) -> Vec3 {
+    for r in 0..200i32 {
+        for k in 0..8i32 {
+            let x = [1i32, 1, 0, -1, -1, -1, 0, 1][k.to_u64()] * r * 12 + 8
+            let z = [0i32, 1, 1, 1, 0, -1, -1, -1][k.to_u64()] * r * 12 + 8
+            let c = world.column(seed, x, z)
+            if c.h > world.SEA + 1 && c.h < 90 && c.biome != world.DESERT { return Vec3 { x: x.to_f64() + 0.5, y: 100.0, z: z.to_f64() + 0.5 } }
+        }
+    }
+    Vec3 { x: 8.5, y: 100.0, z: 8.5 }
 }
 
 pub fn Game.new(seed: u32, radius: i32) -> Game {
-    Game { seed, grid: world.Grid.new(torus_bits(radius)), stream: Stream.new(radius), x: 8.5, y: 90.0, z: 8.5 }
+    let grid = world.Grid.new(torus_bits(radius))
+    let updates = Updates.new(grid)
+    let spawn = find_spawn(seed)
+    Game {
+        seed,
+        grid,
+        stream: Stream.new(radius),
+        updates,
+        time: 1000,
+        rng: core.Rng { s: seed ^ 0x6b43_a9b5 },
+        events: Vec.with_capacity<u32>(256),
+        body: Body { pos: spawn, half: HALF, height: TALL },
+        prev: spawn,
+        spawn,
+        furnaces: [],
+        drops: Vec.with_capacity<Drop>(256),
+        mobs: Vec.with_capacity<Mob>(64),
+        paths: Pathfinder.new(),
+    }
 }
 
-pub fn cell_of(v: f64) -> i32 { v.floor().to_i32() }
-pub fn Game.cx(g: Game) -> i32 { cell_of(g.x) >> 4 }
-pub fn Game.cz(g: Game) -> i32 { cell_of(g.z) >> 4 }
+pub fn Game.cx(g: Game) -> i32 { cell_of(g.body.pos.x) >> 4 }
+pub fn Game.cz(g: Game) -> i32 { cell_of(g.body.pos.z) >> 4 }
+pub fn Game.eye(g: Game) -> Vec3 { Vec3 { x: g.body.pos.x, y: g.body.pos.y + EYE, z: g.body.pos.z } }
+
+/// Levels the sky loses to night: 0..=11.
+pub fn darkness(time: u64) -> f64 {
+    let t = (time % DAY).to_f64()
+    if t >= 23961.0 || t <= 12040.0 { return 0.0 }
+    if t < 13670.0 { return (t - 12040.0) / 1630.0 * 11.0 }
+    if t <= 22330.0 { return 11.0 }
+    (23961.0 - t) / 1631.0 * 11.0
+}
+
+pub fn Game.sound(mut g: Game, kind: u32, arg: u32, at: Vec3) {
+    let e = g.body.pos
+    let d = ((at.x - e.x) * (at.x - e.x) + (at.y - e.y) * (at.y - e.y) + (at.z - e.z) * (at.z - e.z)).sqrt()
+    if d > 16.0 || g.events.len() >= 256 { return }
+    g.events.push(kind | (arg << 8) | (((1.0 - d / 16.0) * 255.0).to_u32() << 16))
+}
+
+/// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
+pub fn material(b: u8) -> u32 {
+    if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.TORCH { return 2 }
+    if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
+    if b == core.block.GLASS { return 4 }
+    if core.block.is_opaque(b) && b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS { return 0 }
+    if core.block.is_opaque(b) { 1 } else { 5 }
+}
+
+/// One 50 ms step. Does nothing until the chunk under the player is loaded.
+pub fn Game.tick(mut g: Game) {
+    let cx = g.cx()
+    let cz = g.cz()
+    if !g.grid.is_loaded(cx, cz) { return }
+    if g.landing { g.land() }
+    g.time += 1
+    g.run_updates()
+    g.prev = g.body.pos
+    if !g.dead { g.tick_player() }
+    g.tick_mobs()
+    g.tick_drops()
+    g.tick_furnaces()
+    g.pressed = 0
+}
+
+/// Stand the player on the ground at the current column.
+priv fn Game.land(mut g: Game) {
+    let x = cell_of(g.body.pos.x)
+    let z = cell_of(g.body.pos.z)
+    let y = world.H - 1
+    while y > 1 && !core.block.is_solid(g.grid.get(x, y - 1, z)) { y -= 1 }
+    g.body.pos.y = y.to_f64()
+    g.body.vel = Vec3 {}
+    g.spawn = g.body.pos
+    g.fall = 0.0
+    g.landing = false
+}
+
+pub fn Game.tick_drops(mut g: Game) {
+    let keep: u64 = 0
+    let n = g.drops.len()
+    for i in 0..n {
+        let d = g.drops[i]
+        d.prev = d.body.pos
+        d.age += 1
+        if d.delay > 0 { d.delay -= 1 }
+        let p = d.body.pos
+        if g.grid.get(cell_of(p.x), cell_of(p.y), cell_of(p.z)) != core.block.VOID {
+            if collides(g.grid, p, d.body.half, d.body.height) {
+                d.body.pos.y += 0.1
+            } else {
+                d.body.vel.y = if d.body.in_water { std.f64.min(d.body.vel.y + 0.01, 0.06) } else { d.body.vel.y - 0.04 }
+                d.body.advance(g.grid)
+                let k: f64 = if d.body.on_ground { 0.588 } else { 0.98 }
+                d.body.vel.x *= k
+                d.body.vel.y *= 0.98
+                d.body.vel.z *= k
+            }
+        }
+        if d.delay == 0 && !g.dead && overlap(d.body.pos, d.body.half, d.body.height, Vec3 { x: g.body.pos.x, y: g.body.pos.y - 0.5, z: g.body.pos.z }, HALF + 1.0, TALL + 1.0) {
+            let had = d.s.n
+            let s = d.s
+            g.give(mut s, 0, 35)
+            d.s = s
+            if s.n < had { g.sound(SND_PICKUP, 0, g.body.pos) }
+        }
+        let far = (d.body.pos.x - g.body.pos.x).abs() > 72.0 || (d.body.pos.z - g.body.pos.z).abs() > 72.0
+        if d.s.n == 0 || d.age > 6000 || d.body.pos.y < -8.0 || far { continue }
+        g.drops[keep] = d
+        keep += 1
+    }
+    g.drops.truncate(keep)
+}
+
+pub fn Game.drop_at(mut g: Game, at: Vec3, vel: Vec3, s: core.item.Stack, delay: u32) {
+    if s.n == 0 || g.drops.len() >= 256 { return }
+    g.drops.push(Drop { body: Body { pos: at, vel, half: 0.125, height: 0.25 }, prev: at, s, delay })
+}
+
+/// Drop from the middle of a block with a small hop.
+pub fn Game.spill(mut g: Game, x: i32, y: i32, z: i32, s: core.item.Stack) {
+    let a = g.rng.unit()
+    let b = g.rng.unit()
+    g.drop_at(
+        Vec3 { x: x.to_f64() + 0.25 + a * 0.5, y: y.to_f64() + 0.35, z: z.to_f64() + 0.25 + b * 0.5 },
+        Vec3 { x: a * 0.2 - 0.1, y: 0.2, z: b * 0.2 - 0.1 },
+        s,
+        10,
+    )
+}
+
+/// Throw a stack the way the player is looking.
+pub fn Game.throw(mut g: Game, s: core.item.Stack) {
+    let d = facing(g.yaw, g.pitch)
+    let e = g.eye()
+    g.drop_at(Vec3 { x: e.x, y: e.y - 0.3, z: e.z }, Vec3 { x: d.x * 0.3, y: d.y * 0.3 + 0.1, z: d.z * 0.3 }, s, 40)
+}
+
+/// Throw one item, or the whole stack, from the selected slot.
+pub fn Game.throw_selected(mut g: Game, all: bool) {
+    let s = g.slots[g.selected]
+    if s.n == 0 || g.dead || g.screen != CLOSED { return }
+    let out = core.item.Stack { id: s.id, n: if all { s.n } else { 1 }, dmg: s.dmg }
+    s.n -= out.n
+    g.slots[g.selected] = if s.n == 0 { core.item.Stack {} } else { s }
+    g.throw(out)
+}

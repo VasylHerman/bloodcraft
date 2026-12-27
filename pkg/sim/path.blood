@@ -1,0 +1,144 @@
+/// A* over walkable cells in a 32 x 16 x 32 window. Buffers are reused, so searches never allocate.
+namespace sim
+
+pub const PATH_MAX: u64 = 16
+const NODES: u64 = 16384
+const LIMIT: u32 = 400
+
+pub struct Pathfinder {
+    /// Search number that last touched each node.
+    stamp: Vec<u32>
+    cost: Vec<u16>
+    from: Vec<u16>
+    /// Min-heap of `score << 14 | node`.
+    heap: Vec<u32>
+    run: u32
+}
+
+pub fn Pathfinder.new() -> Pathfinder {
+    Pathfinder {
+        stamp: Vec.filled<u32>(NODES, 0),
+        cost: Vec.filled<u16>(NODES, 0),
+        from: Vec.filled<u16>(NODES, 0),
+        heap: Vec.with_capacity<u32>(4096),
+        run: 0,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Cell { pub x: i32 = 0, pub y: i32 = 0, pub z: i32 = 0 }
+
+/// Up to 16 cells to walk through, in order.
+@derive(Copy)
+pub struct Path { pub cells: [Cell; 16] = [Cell {}; 16], pub len: u64 = 0, pub at: u64 = 0 }
+
+priv fn Pathfinder.push(mut p: Pathfinder, v: u32) {
+    p.heap.push(v)
+    let i = p.heap.len() - 1
+    while i > 0 {
+        let up = (i - 1) / 2
+        if p.heap[up] <= p.heap[i] { break }
+        let t = p.heap[up]
+        p.heap[up] = p.heap[i]
+        p.heap[i] = t
+        i = up
+    }
+}
+
+priv fn Pathfinder.pop(mut p: Pathfinder) -> u32 {
+    let top = p.heap[0]
+    let n = p.heap.len() - 1
+    p.heap[0] = p.heap[n]
+    p.heap.truncate(n)
+    let i: u64 = 0
+    while i * 2 + 1 < n {
+        let k = i * 2 + 1
+        if k + 1 < n && p.heap[k + 1] < p.heap[k] { k += 1 }
+        if p.heap[i] <= p.heap[k] { break }
+        let t = p.heap[k]
+        p.heap[k] = p.heap[i]
+        p.heap[i] = t
+        i = k
+    }
+    top
+}
+
+priv fn clear(g: world.Grid, x: i32, y: i32, z: i32) -> bool { !core.block.is_solid(g.get(x, y, z)) }
+
+/// Whether a two-block-tall walker can stand here.
+pub fn standable(g: world.Grid, x: i32, y: i32, z: i32) -> bool {
+    let under = g.get(x, y - 1, z)
+    (core.block.is_solid(under) || core.block.is_water(under)) && under != core.block.CACTUS && clear(g, x, y, z) && clear(g, x, y + 1, z)
+}
+
+/// Path from `a` towards `b`; ends at the closest cell found if `b` cannot be reached.
+pub fn Pathfinder.find(mut p: Pathfinder, g: world.Grid, a: Cell, b: Cell) -> Path {
+    p.run += 1
+    p.heap.clear()
+    let ox = a.x - 16
+    let oy = a.y - 8
+    let oz = a.z - 16
+    let start: u64 = (16 << 9) | (16 << 4) | 8
+    p.stamp[start] = p.run
+    p.cost[start] = 0
+    p.from[start] = start.to_u16()
+    p.push((estimate(a, b) << 14) | start.to_u32())
+    let best = start
+    let best_h = estimate(a, b)
+    let tries: u32 = 0
+    while p.heap.len() > 0 && tries < LIMIT && best_h > 0 {
+        tries += 1
+        let node = (p.pop() & 16383).to_u64()
+        let c = Cell { x: ox + (node >> 4 & 31).to_i32(), y: oy + (node & 15).to_i32(), z: oz + (node >> 9).to_i32() }
+        let h = estimate(c, b)
+        if h < best_h {
+            best_h = h
+            best = node
+        }
+        for (dx, dz) in SIDES {
+            let x = c.x + dx
+            let z = c.z + dz
+            let y = c.y
+            let extra: u32 = 0
+            if !clear(g, x, y, z) {
+                y += 1
+                extra = 1
+                if !clear(g, c.x, c.y + 2, c.z) { continue }
+            } else if clear(g, x, y + 1, z) {
+                let down: i32 = 0
+                while down < 3 && !standable(g, x, y, z) && clear(g, x, y - 1, z) {
+                    y -= 1
+                    down += 1
+                }
+                extra = down.to_u32()
+            }
+            if !standable(g, x, y, z) { continue }
+            let (nx, ny, nz) = (x - ox, y - oy, z - oz)
+            if nx < 0 || nx > 31 || ny < 0 || ny > 15 || nz < 0 || nz > 31 { continue }
+            let n = ((nz << 9) | (nx << 4) | ny).to_u64()
+            let cost = p.cost[node].to_u32() + 2 + extra + (if core.block.is_water(g.get(x, y, z)) { 6 } else { 0 })
+            if p.stamp[n] == p.run && p.cost[n].to_u32() <= cost { continue }
+            p.stamp[n] = p.run
+            p.cost[n] = cost.to_u16()
+            p.from[n] = node.to_u16()
+            p.push(((cost + estimate(Cell { x, y, z }, b)) << 14) | n.to_u32())
+        }
+    }
+    let len: u64 = 0
+    let n = best
+    while n != start {
+        len += 1
+        n = p.from[n].to_u64()
+    }
+    let out = Path {}
+    out.len = std.num.min(len, PATH_MAX)
+    n = best
+    while n != start {
+        len -= 1
+        if len < PATH_MAX { out.cells[len] = Cell { x: ox + (n >> 4 & 31).to_i32(), y: oy + (n & 15).to_i32(), z: oz + (n >> 9).to_i32() } }
+        n = p.from[n].to_u64()
+    }
+    out
+}
+
+priv fn estimate(a: Cell, b: Cell) -> u32 { ((a.x - b.x).abs() + (a.y - b.y).abs() + (a.z - b.z).abs()).to_u32() * 2 }
