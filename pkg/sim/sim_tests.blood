@@ -409,6 +409,32 @@ test "flowing water carries things" {
     assert h.body.pos.x == 24.5 && h.body.pos.z == 24.5
 }
 
+test "sheep drop wool" {
+    for seed in 0..8u64 {
+        let g = arena()
+        g.rng.s += seed.to_u32()
+        g.body.pos = Vec3 { x: 34.5, y: 11.0, z: 34.5 }
+        g.mobs.push(Mob.new(SHEEP, Vec3 { x: 24.5, y: 11.0, z: 24.5 }))
+        g.damage_mob(0, 7.0)
+        assert g.drops.len() == 0 && g.mobs[0].dying == 0
+        g.mobs[0].hurt = 0
+        g.damage_mob(0, 1.0)
+        let wool: u8 = 0
+        let meat: u8 = 0
+        for d in g.drops { if d.s.id == core.block.WOOL { wool += d.s.n } else if d.s.id == core.item.RAW_MUTTON { meat += d.s.n } }
+        assert wool == 1 && (meat == 1 || meat == 2)
+    }
+}
+
+test "sheep live on grass by day" {
+    let g = arena()
+    assert !g.may_spawn(SHEEP, 20, 11, 20)
+    put_block(mut g, 20, 10, 20, core.block.GRASS)
+    assert g.may_spawn(SHEEP, 20, 11, 20)
+    g.time = 18000
+    assert !g.may_spawn(SHEEP, 20, 11, 20)
+}
+
 test "infinite source" {
     let g = arena()
     for x in 19..23i32 { put_block(mut g, x, 10, 20, core.block.AIR) }
@@ -817,7 +843,8 @@ test "growth and decay go on after loading" {
 test "beds are placed whole and removed whole" {
     let g = arena()
     let p = core.block.PLANKS
-    assert craft(grid_of([[0, 0, 0], [p, p, p], [p, p, p]])).id == core.block.BED
+    let w = core.block.WOOL
+    assert craft(grid_of([[0, 0, 0], [w, w, w], [p, p, p]])).id == core.block.BED && craft(grid_of([[0, 0, 0], [p, p, p], [p, p, p]])).n == 0
     for k in 0..4u64 {
         g.yaw = k.to_f64() * std.f64.PI / 2.0
         assert g.place_bed(20, 11, 20)
@@ -896,13 +923,14 @@ test "mobs and drops survive a save" {
     dying.dying = 3
     g.mobs.push(dying)
     g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 30.5, y: 11.0, z: 21.5 }))
+    g.mobs.push(Mob.new(SHEEP, Vec3 { x: 32.5, y: 11.0, z: 21.5 }))
     g.drop_at(Vec3 { x: 18.5, y: 11.0, z: 18.5 }, Vec3 {}, core.item.Stack { id: core.item.IRON, n: 7 }, 10)
     g.drops[0].age = 1234
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
     let h = Game.new(1, 2)
     assert h.load(w.view_of()[0..n])
-    assert h.mobs.len() == 2 && h.mobs[0].kind == PIG && h.mobs[0].health == 4.0 && h.mobs[0].yaw == 1.5
+    assert h.mobs.len() == 3 && h.mobs[2].kind == SHEEP && h.mobs[0].kind == PIG && h.mobs[0].health == 4.0 && h.mobs[0].yaw == 1.5
     assert h.mobs[0].body.pos == pig.body.pos && h.mobs[1].kind == ZOMBIE
     assert h.drops.len() == 1 && h.drops[0].s.n == 7 && h.drops[0].age == 1234
     // saving what was loaded gives the same words

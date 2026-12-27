@@ -5,6 +5,8 @@ namespace sim
 pub const BOX: u64 = 16
 /// Tiles, matching `mesh.art`; checked by a test in pkg/wasm.
 pub const SKIN: f32 = 61.0
+/// Wool, then sheep face and leg.
+pub const FLEECE: f32 = 86.0
 pub const CRACK: f32 = 68.0
 
 priv fn mixd(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
@@ -112,6 +114,15 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
                 let z = if k < 2 { -0.28 } else { 0.38 }
                 let w = if k == 0 || k == 3 { a } else { -a }
                 put(mut out, mut n, e, Part { px: x, py: 0.37, pz: z, oy: -0.185, oz: 0.0, hx: 0.12, hy: 0.185, hz: 0.12, pitch: w, tile: SKIN, front: SKIN })
+            }
+        } else if m.kind == SHEEP {
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.85, pz: 0.05, oy: 0.0, oz: 0.0, hx: 0.36, hy: 0.33, hz: 0.52, pitch: 0.0, tile: FLEECE, front: FLEECE })
+            put(mut out, mut n, e, Part { px: 0.0, py: 1.12, pz: -0.62, oy: 0.0, oz: 0.0, hx: 0.19, hy: 0.19, hz: 0.22, pitch: 0.0, tile: FLEECE, front: FLEECE + 1.0 })
+            for k in 0..4u32 {
+                let x = if k & 1 == 0 { 0.19 } else { -0.19 }
+                let z = if k < 2 { -0.28 } else { 0.38 }
+                let w = if k == 0 || k == 3 { a } else { -a }
+                put(mut out, mut n, e, Part { px: x, py: 0.55, pz: z, oy: -0.275, oz: 0.0, hx: 0.1, hy: 0.275, hz: 0.1, pitch: w, tile: FLEECE + 2.0, front: FLEECE + 2.0 })
             }
         } else {
             put(mut out, mut n, e, Part { px: 0.0, py: 1.7, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.24, hz: 0.24, pitch: 0.0, tile: SKIN + 2.0, front: SKIN + 5.0 })

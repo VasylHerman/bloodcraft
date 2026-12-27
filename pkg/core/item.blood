@@ -12,8 +12,10 @@ pub const COOKED_PORK: u8 = 71
 pub const ROTTEN: u8 = 72
 pub const BUCKET: u8 = 73
 pub const WATER_BUCKET: u8 = 74
+pub const RAW_MUTTON: u8 = 75
+pub const COOKED_MUTTON: u8 = 76
 /// Last of the plain items.
-pub const LAST: u8 = 74
+pub const LAST: u8 = 76
 /// `TOOL + tier * 4 + class`; tiers are wood, stone, iron, gold, diamond.
 pub const TOOL: u8 = 80
 pub const TOOL_END: u8 = 100
@@ -49,6 +51,8 @@ pub fn food(id: u8) -> (u32, f64) {
         70 => (3, 1.8),
         71 => (8, 12.8),
         72 => (4, 0.8),
+        75 => (2, 1.2),
+        76 => (6, 9.6),
         _ => (0, 0.0),
     }
 }
@@ -62,6 +66,7 @@ pub fn smelt(id: u8) -> u8 {
         12 => IRON,
         13 => GOLD,
         70 => COOKED_PORK,
+        75 => COOKED_MUTTON,
         _ => 0,
     }
 }
@@ -70,7 +75,7 @@ pub fn smelt(id: u8) -> u8 {
 pub fn fuel(id: u8) -> u32 {
     if id == COAL { return 1600 }
     if id == core.block.LOG || id == core.block.PLANKS || id == core.block.TABLE || id == core.block.CHEST { return 300 }
-    if id == STICK || id == core.block.SAPLING { return 100 }
+    if id == STICK || id == core.block.SAPLING || id == core.block.WOOL { return 100 }
     if is_tool(id) && tool_tier(id) == 0 { return 200 }
     0
 }

@@ -38,7 +38,8 @@ pub const BED: u8 = 37
 pub const WALL_TORCH: u8 = 45
 /// `DOOR + 2 * side + open`: side is the edge the shut panel is on. The upper half is the one above a door.
 pub const DOOR: u8 = 49
-pub const COUNT: u8 = 57
+pub const WOOL: u8 = 57
+pub const COUNT: u8 = 58
 /// Fills unloaded chunks: solid and opaque, never meshed.
 pub const VOID: u8 = 255
 
@@ -100,7 +101,7 @@ pub fn door_edge(b: u8) -> u8 {
 }
 /// Drawn as its own shape, not a cube.
 @inline(always)
-pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < COUNT) }
+pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < WOOL) }
 
 pub fn emission(b: u8) -> u32 {
     if b == TORCH || is_wall_torch(b) { 14 } else if b == FURNACE_LIT { 13 } else { 0 }
@@ -144,6 +145,7 @@ pub fn texture(b: u8, face: u32) -> u32 {
         34 => 31,
         35 => if top || bottom { 72 } else { 73 },
         36 => 74,
+        57 => 86,
         45 | 46 | 47 | 48 => if top { 79 } else { 78 },
         _ => 17,
     }
@@ -179,6 +181,7 @@ pub fn mining(b: u8) -> Mining {
         26 | 27 => Mining { hardness: 3.5, tool: PICKAXE, level: 1 },
         28 | 29 | 30 | 31 | 36 | 45 | 46 | 47 | 48 => Mining { hardness: 0.0, tool: NO_TOOL, level: 0 },
         33 => Mining { hardness: 0.4, tool: NO_TOOL, level: 0 },
+        57 => Mining { hardness: 0.8, tool: NO_TOOL, level: 0 },
         34 => Mining { hardness: 0.8, tool: PICKAXE, level: 1 },
         _ => Mining { hardness: -1.0, tool: NO_TOOL, level: 0 },
     }

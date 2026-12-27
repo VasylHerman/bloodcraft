@@ -172,5 +172,5 @@ pub fn bc_items(mut out: [u32]) {
 }
 
 test "tile numbers agree" {
-    assert sim.SKIN == mesh.art.SKIN_TILES.to_f32() && sim.CRACK == mesh.art.CRACK_TILES.to_f32()
+    assert sim.SKIN == mesh.art.SKIN_TILES.to_f32() && sim.CRACK == mesh.art.CRACK_TILES.to_f32() && sim.FLEECE.to_u32() == core.block.texture(core.block.WOOL, 0)
 }

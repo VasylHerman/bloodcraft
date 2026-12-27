@@ -28,6 +28,7 @@ pub const SND_SNAP: u32 = 12
 /// Not a sound: a message for the HUD, see `NOTE_*`.
 pub const NOTICE: u32 = 13
 pub const SND_DOOR: u32 = 14
+pub const SND_SHEEP: u32 = 15
 pub const NOTE_DAY: u32 = 1
 pub const NOTE_DANGER: u32 = 2
 pub const NOTE_NO_BED: u32 = 3
@@ -165,6 +166,7 @@ pub fn material(b: u8) -> u32 {
     if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH || core.block.is_wall_torch(b) || core.block.is_door(b) { return 2 }
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
+    if b == core.block.WOOL { return 5 }
     if core.block.is_opaque(b) && b != core.block.GRASS && b != core.block.DIRT && b != core.block.SNOW_GRASS { return 0 }
     if core.block.is_opaque(b) { 1 } else { 5 }
 }

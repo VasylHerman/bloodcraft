@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 86
+pub const TILES: u32 = 91
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -158,13 +158,15 @@ pub const SKIN_TILES: u32 = 61
 /// Cracks: 0..=3, darkening overlays.
 pub const CRACK_TILES: u32 = 68
 /// Chest top, chest side, sapling, bed head, bed foot, bed side, wall torch, its flame,
-/// door top, door bottom with the knob right and left, door icon, bucket, water bucket.
+/// door top, door bottom with the knob right and left, door icon, bucket, water bucket,
+/// wool, sheep face, sheep leg, raw mutton, cooked mutton.
 pub const CHEST_TILES: u32 = 72
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
     if id == core.block.BED { return CHEST_TILES + 3 }
     if id == core.item.BUCKET || id == core.item.WATER_BUCKET { return CHEST_TILES + 12 + (id - core.item.BUCKET).to_u32() }
+    if id == core.item.RAW_MUTTON || id == core.item.COOKED_MUTTON { return CHEST_TILES + 17 + (id - core.item.RAW_MUTTON).to_u32() }
     if id < 64 { return core.block.texture(id, 5) }
     if id < core.item.TOOL { return ITEM_TILES + (id - 64).to_u32() }
     TOOL_TILES + (id - core.item.TOOL).to_u32()
@@ -175,6 +177,24 @@ priv fn bed_tile(k: u32, x: i32, y: i32) -> u32 {
     if k == 3 && x > 1 && x < 14 && y > 1 && y < 14 { return hex(0xeeeeea, 235 + rnd(39, x, y) / 14) }
     if k == 5 && y < 4 { return hex(0x8a6a3c, if x < 3 || x > 12 { 190 } else { 240 }) }
     red
+}
+
+priv fn sheep_tile(k: u32, x: i32, y: i32) -> u32 {
+    let s = 235 + rnd(43, x, y) / 12
+    if k == 14 { return hex(0xe9e7e0, 218 + rnd(44, x / 2, y / 2) / 8 + rnd(45, x, y) / 16) }
+    if k == 15 {
+        if y > 12 { return hex(0xe9e7e0, s) }
+        if y > 7 && y < 10 && (x < 3 || x > 12) { return hex(if x == 0 || x == 15 { 0xffffff } else { 0x181410 }, 256) }
+        return hex(if y == 3 && x > 5 && x < 10 { 0x7a5a50 } else { 0xc9a48c }, s)
+    }
+    if k == 16 { return hex(0xc9a48c, s) }
+    // a chop with a bone
+    let dx = x * 2 - 13
+    let dy = y * 2 - 17
+    let r = dx * dx + dy * dy
+    if r < 90 { return hex(if k == 17 { 0xc8483e } else { 0x8a5230 }, s) }
+    if r < 130 { return hex(if k == 17 { 0xf0d0c0 } else { 0xb98a5a }, s) }
+    if x > 10 && x + y > 13 && x + y < 17 { hex(0xf2ecdc, s) } else { 0 }
 }
 
 priv fn bucket_tile(full: bool, x: i32, y: i32) -> u32 {
@@ -208,6 +228,7 @@ priv fn sapling_tile(x: i32, y: i32) -> u32 {
 
 priv fn chest_tile(k: u32, x: i32, y: i32) -> u32 {
     if k == 2 { return sapling_tile(x, y) }
+    if k > 13 { return sheep_tile(k, x, y) }
     if k > 11 { return bucket_tile(k == 13, x, y) }
     if k > 7 { return door_tile(k, x, y) }
     if k == 7 || (k == 6 && (y == 12 || y == 13)) { return hex(if k == 7 || y == 13 { 0xfff2a0 } else { 0xffb52e }, 256) }
@@ -230,7 +251,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 22016 {
+pub fn paint(mut out: [u32]) requires out.len() >= 23296 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

@@ -3,11 +3,12 @@
 | Behaviour | Value | Confidence | Test |
 |---|---|---|---|
 | Pig | 10 health, 0.9 x 0.9, drops 1-3 pork, flees when hit | recalled | - |
+| Sheep | 8 health, 0.9 x 1.3, drops 1 wool and 1-2 raw mutton, flees when hit; spawns like pigs | recalled | sheep drop wool |
 | Zombie | 20 health, 0.6 x 1.95, 3 damage per second in reach, burns by day under open sky | recalled | zombie reaches the player |
 | Zombie spawning | block light 0 and internal sky light <= 7 | documented (wiki "Light") | zombies avoid light |
 | Pig spawning | grass, light >= 9 | recalled | - |
 | Distance | spawn 24+ blocks away; despawn over 72 at once, over 32 at random | recalled / guess | - |
-| Caps | 12 zombies, 8 pigs | guess | - |
+| Caps | 12 zombies, 8 pigs, 8 sheep | guess | - |
 | Speeds | zombie 2.3 m/s, pig 1.3, fleeing pig 2.6 | guess | - |
 | Path finding | A* over walkable cells, one block up, three down, 400 nodes | guess | path goes round a wall |
 | Attack charge | damage * (0.2 + 0.8 * charge^2); full after 5 ticks bare, 13 sword, 20 axe | recalled | - |
@@ -20,4 +21,4 @@
 
 | Saving | position, facing, health of mobs; stack, age, pickup delay of dropped items | our own | mobs and drops survive a save |
 
-Gaps: speed, panic and paths of mobs are not saved.
+Gaps: sheep are all white, cannot be shorn and do not eat grass. Speed, panic and paths of mobs are not saved.
