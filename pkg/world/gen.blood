@@ -1,0 +1,258 @@
+/// Terrain: a pure function of (seed, chunk). Chunk arrays are indexed `z << 11 | x << 7 | y`.
+namespace world
+
+pub const H: i32 = 128
+pub const SEA: i32 = 62
+pub const CHUNK_CELLS: u64 = 32768
+pub const SECTIONS: u64 = 8
+
+pub const PLAINS: u8 = 0
+pub const FOREST: u8 = 1
+pub const DESERT: u8 = 2
+pub const SNOWY: u8 = 3
+pub const MOUNTAINS: u8 = 4
+
+@derive(Copy, Eq, Show)
+pub struct Column { pub h: i32, pub biome: u8 }
+
+@inline(always)
+pub fn cell(x: i32, y: i32, z: i32) -> u64 { ((z << 11) | (x << 7) | y).to_u64() }
+
+/// Height (topmost ground block) and biome of a world column.
+@overflow(wrap)
+pub fn column(seed: u32, x: i32, z: i32) -> Column {
+    let fx = x.to_f32()
+    let fz = z.to_f32()
+    let cont = core.fbm2(seed + 1, fx * 0.0016, fz * 0.0016, 3)
+    let hills = core.fbm2(seed + 2, fx * 0.011, fz * 0.011, 4)
+    let rugged = std.f32.smoothstep(0.05, 0.45, core.fbm2(seed + 3, fx * 0.0021, fz * 0.0021, 2))
+    let ridge = 1.0 - core.fbm2(seed + 4, fx * 0.0065, fz * 0.0065, 4).abs() * 2.0
+    let base = 67.0 + cont * 26.0 + hills * 7.0
+    let h = std.f32.clamp(base + rugged * (ridge * 38.0 + hills * 10.0), 20.0, 120.0).floor().to_i32()
+    let temp = core.fbm2(seed + 5, fx * 0.0019, fz * 0.0019, 2) + hills * 0.04
+    let wet = core.fbm2(seed + 6, fx * 0.0023, fz * 0.0023, 2) + hills * 0.04
+    let biome = if rugged > 0.35 && h > 78 { MOUNTAINS } else if temp > 0.2 && wet < 0.15 { DESERT } else if temp < -0.24 { SNOWY } else if wet > 0.02 { FOREST } else { PLAINS }
+    Column { h, biome }
+}
+
+/// Cave field `k` (0 or 1) at a world position.
+@inline @overflow(wrap)
+priv fn cave(seed: u32, k: u32, x: i32, y: i32, z: i32) -> f32 {
+    core.noise3(seed + 11 + k, x.to_f32() * 0.021, y.to_f32() * 0.036, z.to_f32() * 0.021)
+}
+
+@inline(always)
+priv fn mixf(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// Two noise fields sampled every 4 blocks; a tunnel is where both are near zero.
+struct Lattice { a: [f32; 825], b: [f32; 825] }
+
+priv fn lattice(seed: u32, cx: i32, cz: i32) -> Lattice {
+    let l = Lattice { a: [0.0; 825], b: [0.0; 825] }
+    let i: u64 = 0
+    for z in 0..5i32 {
+        for x in 0..5i32 {
+            for y in 0..33i32 {
+                l.a[i] = cave(seed, 0, cx * 16 + x * 4, y * 4, cz * 16 + z * 4)
+                l.b[i] = cave(seed, 1, cx * 16 + x * 4, y * 4, cz * 16 + z * 4)
+                i += 1
+            }
+        }
+    }
+    l
+}
+
+@inline(always)
+priv fn tri(f: [f32], i: u64, u: f32, v: f32, w: f32) -> f32 {
+    let p = mixf(mixf(f[i], f[i + 1], v), mixf(f[i + 33], f[i + 34], v), u)
+    let q = mixf(mixf(f[i + 165], f[i + 166], v), mixf(f[i + 198], f[i + 199], v), u)
+    mixf(p, q, w)
+}
+
+@inline(always)
+priv fn is_cave(a: f32, b: f32, y: i32) -> bool {
+    let t: f32 = if y < 40 { 0.011 } else { 0.007 }
+    a * a + b * b < t
+}
+
+/// Whether caves may carve this height: keeps lake and sea beds sealed.
+@inline(always)
+priv fn carvable(h: i32, y: i32) -> bool { y > 0 && y <= h && (h > SEA + 2 || y < h - 5) }
+
+/// Same answer as the lattice path, for one cell anywhere.
+pub fn carved(seed: u32, c: Column, x: i32, y: i32, z: i32) -> bool {
+    if !carvable(c.h, y) { return false }
+    let bx = x & -4
+    let by = y & -4
+    let bz = z & -4
+    let u = (x - bx).to_f32() * 0.25
+    let v = (y - by).to_f32() * 0.25
+    let w = (z - bz).to_f32() * 0.25
+    let r: [f32; 2] = [0.0, 0.0]
+    for k in 0..2u32 {
+        let s: [f32; 8] = [0.0; 8]
+        for i in 0..8i32 {
+            s[i.to_u64()] = cave(seed, k, bx + (i & 1) * 4, by + ((i >> 1) & 1) * 4, bz + (i >> 2) * 4)
+        }
+        let p = mixf(mixf(s[0], s[2], v), mixf(s[1], s[3], v), u)
+        let q = mixf(mixf(s[4], s[6], v), mixf(s[5], s[7], v), u)
+        r[k.to_u64()] = mixf(p, q, w)
+    }
+    is_cave(r[0], r[1], y)
+}
+
+/// Ground material, given depth below the surface.
+@inline(always)
+priv fn ground(c: Column, y: i32) -> u8 {
+    let depth = c.h - y
+    if depth > 4 { return core.block.STONE }
+    if c.biome == MOUNTAINS && c.h > 96 {
+        return if depth == 0 && c.h > 104 { core.block.SNOW_GRASS } else { core.block.STONE }
+    }
+    let shore = c.h <= SEA + 1
+    if c.biome == DESERT || (shore && c.h > SEA - 7) {
+        return if depth < 3 { core.block.SAND } else { core.block.SANDSTONE }
+    }
+    if shore { return if depth < 3 { core.block.GRAVEL } else { core.block.STONE } }
+    if depth == 0 { return if c.biome == SNOWY { core.block.SNOW_GRASS } else { core.block.GRASS } }
+    if depth < 4 { core.block.DIRT } else { core.block.STONE }
+}
+
+/// Random walks that replace stone; clipped at the chunk border.
+priv fn vein(mut out: [u8], mut r: core.Rng, id: u8, count: u32, size: u32, top: u32) {
+    for _ in 0..count {
+        let x = r.below(16).to_i32()
+        let y = (r.below(top) + 1).to_i32()
+        let z = r.below(16).to_i32()
+        for _ in 0..size {
+            if x >= 0 && x < 16 && z >= 0 && z < 16 && y > 0 && y < H {
+                let i = cell(x, y, z)
+                if out[i] == core.block.STONE { out[i] = id }
+            }
+            match r.below(6) {
+                0 => x += 1,
+                1 => x -= 1,
+                2 => y += 1,
+                3 => y -= 1,
+                4 => z += 1,
+                _ => z -= 1,
+            }
+        }
+    }
+}
+
+priv fn tree_chance(biome: u8) -> u32 {
+    if biome == FOREST { 78 } else if biome == SNOWY { 22 } else if biome == MOUNTAINS { 12 } else if biome == PLAINS { 6 } else { 0 }
+}
+
+const TREE_CELL: i32 = 6
+
+priv fn tree_cell(x: i32) -> i32 { std.i64.div_floor(x.to_i64(), TREE_CELL.to_i64()).to_i32() }
+
+/// Trees come from a jittered world grid, so neighbouring chunks agree on every canopy.
+priv fn trees(seed: u32, cx: i32, cz: i32, mut out: [u8]) {
+    let x0 = cx * 16
+    let z0 = cz * 16
+    for gz in tree_cell(z0 - 2)..=tree_cell(z0 + 17) {
+        for gx in tree_cell(x0 - 2)..=tree_cell(x0 + 17) {
+            let h = core.hash3(seed ^ 0x5bd1_e995, gx, 0, gz)
+            let tx = gx * TREE_CELL + (h & 3).to_i32()
+            let tz = gz * TREE_CELL + ((h >> 2) & 3).to_i32()
+            let lx = tx - x0
+            let lz = tz - z0
+            if lx < -2 || lx > 17 || lz < -2 || lz > 17 { continue }
+            let c = column(seed, tx, tz)
+            if (h >> 4) % 100 >= tree_chance(c.biome) || c.h <= SEA + 1 || c.h > 96 { continue }
+            if carved(seed, c, tx, c.h, tz) { continue }
+            tree(mut out, h, lx, c.h, lz)
+        }
+    }
+}
+
+priv fn tree(mut out: [u8], h: u32, lx: i32, ground_y: i32, lz: i32) {
+    let top = ground_y + 4 + ((h >> 12) % 3).to_i32()
+    for y in (top - 2)..=(top + 1) {
+        let rad: i32 = if y >= top { 1 } else { 2 }
+        for dz in -rad..=rad {
+            for dx in -rad..=rad {
+                let x = lx + dx
+                let z = lz + dz
+                if x < 0 || x > 15 || z < 0 || z > 15 || y >= H { continue }
+                let corner = dx.abs() == rad && dz.abs() == rad
+                if corner && (y > top || core.hash3(h, dx, y, dz) & 1 == 0) { continue }
+                let i = cell(x, y, z)
+                if out[i] == core.block.AIR { out[i] = core.block.LEAVES }
+            }
+        }
+    }
+    if lx >= 0 && lx < 16 && lz >= 0 && lz < 16 {
+        out[cell(lx, ground_y, lz)] = core.block.DIRT
+        for y in (ground_y + 1)..=top { out[cell(lx, y, lz)] = core.block.LOG }
+    }
+}
+
+priv fn plants(seed: u32, cx: i32, cz: i32, cols: [Column], mut out: [u8]) {
+    for z in 0..16i32 {
+        for x in 0..16i32 {
+            let c = cols[(z * 16 + x).to_u64()]
+            if c.h <= SEA || c.h + 3 >= H { continue }
+            let at = cell(x, c.h + 1, z)
+            if out[at] != core.block.AIR { continue }
+            let under = out[at - 1]
+            let h = core.hash3(seed ^ 0x1b87_3593, cx * 16 + x, 2, cz * 16 + z)
+            let p = h % 1000
+            if under == core.block.GRASS {
+                let grass: u32 = if c.biome == PLAINS { 160 } else { 60 }
+                if p < grass { out[at] = core.block.TALL_GRASS }
+                if p >= 990 { out[at] = core.block.FLOWER_RED } else if p >= 980 { out[at] = core.block.FLOWER_YELLOW }
+            } else if under == core.block.SAND && c.biome == DESERT && p < 6 && x > 0 && x < 15 && z > 0 && z < 15 {
+                for k in 0..(1 + (h >> 20) % 3).to_u64() { out[at + k] = core.block.CACTUS }
+            }
+        }
+    }
+}
+
+/// Fill `out` (32768 cells) with chunk `(cx, cz)`.
+pub fn generate(seed: u32, cx: i32, cz: i32, mut out: [u8]) {
+    let l = lattice(seed, cx, cz)
+    let cols: [Column; 256] = [Column { h: 0, biome: 0 }; 256]
+    for z in 0..16i32 {
+        for x in 0..16i32 {
+            let c = column(seed, cx * 16 + x, cz * 16 + z)
+            cols[(z * 16 + x).to_u64()] = c
+            let u = (x & 3).to_f32() * 0.25
+            let w = (z & 3).to_f32() * 0.25
+            let base = ((z >> 2) * 165 + (x >> 2) * 33).to_u64()
+            for y in 0..H {
+                let b = core.block.AIR
+                if y > c.h {
+                    if y <= SEA { b = core.block.WATER }
+                } else if y == 0 {
+                    b = core.block.BEDROCK
+                } else {
+                    let i = base + (y >> 2).to_u64()
+                    let v = (y & 3).to_f32() * 0.25
+                    if !carvable(c.h, y) || !is_cave(tri(l.a, i, u, v, w), tri(l.b, i, u, v, w), y) { b = ground(c, y) }
+                }
+                out[cell(x, y, z)] = b
+            }
+        }
+    }
+    let r = core.Rng { s: core.hash3(seed ^ 0x2545_f491, cx, 1, cz) }
+    vein(mut out, mut r, core.block.DIRT, 6, 24, 100)
+    vein(mut out, mut r, core.block.GRAVEL, 4, 24, 80)
+    vein(mut out, mut r, core.block.COAL_ORE, 18, 14, 110)
+    vein(mut out, mut r, core.block.IRON_ORE, 14, 9, 64)
+    vein(mut out, mut r, core.block.GOLD_ORE, 3, 9, 32)
+    vein(mut out, mut r, core.block.DIAMOND_ORE, 2, 7, 16)
+    trees(seed, cx, cz, mut out)
+    plants(seed, cx, cz, cols, mut out)
+}
+
+/// Order-sensitive fingerprint of a chunk.
+@overflow(wrap)
+pub fn fingerprint(cells: [u8]) -> u32 {
+    let h: u32 = 0x811c_9dc5
+    for b in cells { h = (h ^ b.to_u32()) * 0x0100_0193 }
+    h
+}

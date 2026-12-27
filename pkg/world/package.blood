@@ -1,0 +1,2 @@
+/// Voxel storage, terrain generation, lighting and the chunk codec.
+Package { name: "world", caps: [], deps: [Dep { name: "core" }] }

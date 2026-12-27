@@ -1,0 +1,33 @@
+namespace core
+
+test "noise is seeded, bounded and continuous" {
+    let lo: f32 = 0.0
+    let hi: f32 = 0.0
+    for i in 0..4000i32 {
+        let x = i.to_f32() * 0.173 - 300.0
+        let n = noise2(7, x, x * 0.7)
+        let m = noise3(7, x, x * 0.7, 3.3)
+        lo = std.f32.min(lo, std.f32.min(n, m))
+        hi = std.f32.max(hi, std.f32.max(n, m))
+        assert (noise2(7, x + 0.001, x * 0.7) - n).abs() < 0.02
+    }
+    assert lo >= -1.5 && hi <= 1.5 && hi - lo > 1.0
+    assert noise2(7, 1.5, 2.5) != noise2(8, 1.5, 2.5)
+}
+
+test "rng below stays in range" (seed: u64) {
+    let r = Rng { s: seed.to_u32() }
+    for _ in 0..200u32 { assert r.below(7) < 7 }
+}
+
+test "unloaded void is solid, opaque and unbreakable" {
+    assert core.block.is_opaque(core.block.VOID) && core.block.is_solid(core.block.VOID)
+    assert core.block.mining(core.block.VOID).hardness < 0.0
+    assert core.block.is_water(core.block.WATER + 7) && !core.block.is_water(core.block.TABLE)
+}
+
+test "tool ids map to class and tier" {
+    let id = core.item.TOOL + 2 * 4 + core.block.AXE
+    assert core.item.tool_class(id) == core.block.AXE && core.item.tool_tier(id) == 2
+    assert core.item.speed(id) == 6.0 && core.item.harvest_level(id) == 3
+}

@@ -1,0 +1,2 @@
+/// Block registry, items, math, seeded RNG and noise.
+Package { name: "core", caps: [] }

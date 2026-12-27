@@ -1,0 +1,76 @@
+/// Chunk save format: a version byte, then per section a palette and packed indices.
+/// `[count][palette..][cells packed at 0, 1, 2, 4 or 8 bits]`; a count of 0 means 256.
+namespace world
+
+const VERSION: u8 = 1
+pub const MAX_ENCODED: u64 = 34825
+
+priv fn width(count: u64) -> u64 {
+    if count <= 1 { 0 } else if count <= 2 { 1 } else if count <= 4 { 2 } else if count <= 16 { 4 } else { 8 }
+}
+
+/// Index in a chunk array of cell `k` of section `s`.
+@inline(always)
+priv fn section_cell(s: u64, k: u64) -> u64 { ((k >> 4) << 7) | (s << 4) | (k & 15) }
+
+/// Returns the encoded length; `out` needs `MAX_ENCODED` bytes.
+pub fn encode(cells: [u8], mut out: [u8]) -> u64 requires cells.len() == CHUNK_CELLS {
+    out[0] = VERSION
+    let at: u64 = 1
+    for s in 0..SECTIONS {
+        let index: [u16; 256] = [0xffff; 256]
+        let count: u64 = 0
+        let head = at
+        at += 1
+        for k in 0..4096u64 {
+            let b = cells[section_cell(s, k)]
+            if index[b.to_u64()] == 0xffff {
+                index[b.to_u64()] = count.to_u16()
+                out[at] = b
+                at += 1
+                count += 1
+            }
+        }
+        out[head] = count.to_u8()
+        let w = width(count)
+        if w == 0 { continue }
+        let per = 8 / w
+        for j in 0..(4096 / per) {
+            let v: u64 = 0
+            for i in 0..per { v |= index[cells[section_cell(s, j * per + i)].to_u64()].to_u64() << (i * w) }
+            out[at] = v.to_u8()
+            at += 1
+        }
+    }
+    at
+}
+
+/// Returns false, leaving `out` unspecified, if `data` is not a well-formed chunk.
+pub fn decode(data: [u8], mut out: [u8]) -> bool requires out.len() == CHUNK_CELLS {
+    if data.len() < 1 || data[0] != VERSION { return false }
+    let at: u64 = 1
+    for s in 0..SECTIONS {
+        if at >= data.len() { return false }
+        let count = data[at].to_u64()
+        if count == 0 { count = 256 }
+        let pal = at + 1
+        let w = width(count)
+        let body = pal + count
+        let end = body + 512 * w
+        if end > data.len() { return false }
+        at = end
+        if w == 0 {
+            for k in 0..4096u64 { out[section_cell(s, k)] = data[pal] }
+            continue
+        }
+        let per = 8 / w
+        let mask = (1u64 << w) - 1
+        for k in 0..4096u64 {
+            let v = (data[body + k / per].to_u64() >> ((k % per) * w)) & mask
+            if v >= count { return false }
+            out[section_cell(s, k)] = data[pal + v]
+        }
+    }
+    for b in out { if b >= core.block.COUNT { return false } }
+    at == data.len()
+}

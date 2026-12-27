@@ -1,0 +1,166 @@
+namespace world
+
+priv fn flat(top: i32) -> Vec<u8> {
+    let c = Vec.filled<u8>(CHUNK_CELLS, core.block.AIR)
+    for z in 0..16i32 { for x in 0..16i32 { for y in 0..=top { c[cell(x, y, z)] = core.block.STONE } } }
+    c
+}
+
+priv fn flat_world(top: i32) -> Grid {
+    let g = Grid.new(2)
+    let c = flat(top)
+    for z in 0..3i32 { for x in 0..3i32 { g.insert(x, z, c) } }
+    g
+}
+
+test "same seed gives the same chunk, another seed does not" {
+    let a = Vec.filled<u8>(CHUNK_CELLS, 0)
+    let b = Vec.filled<u8>(CHUNK_CELLS, 0)
+    generate(42, -3, 7, mut a)
+    generate(42, -3, 7, mut b)
+    assert fingerprint(a) == fingerprint(b)
+    generate(43, -3, 7, mut b)
+    assert fingerprint(a) != fingerprint(b)
+}
+
+test "chunks have bedrock, air on top and only known blocks" (seed: u64) {
+    let a = Vec.filled<u8>(CHUNK_CELLS, 0)
+    generate(seed.to_u32(), seed.to_i32() * 9 - 20, 5, mut a)
+    for z in 0..16i32 {
+        for x in 0..16i32 {
+            assert a[cell(x, 0, z)] == core.block.BEDROCK
+            assert a[cell(x, 127, z)] == core.block.AIR
+        }
+    }
+    for b in a { assert b < core.block.COUNT }
+}
+
+test "point cave query agrees with generated chunks" {
+    let a = Vec.filled<u8>(CHUNK_CELLS, 0)
+    let caves: u64 = 0
+    for cx in 0..4i32 {
+        generate(9, cx, 2, mut a)
+        for i in 0..16i32 {
+            let c = column(9, cx * 16 + i, 32 + i)
+            for y in 1..(c.h - 5) {
+                let air = a[cell(i, y, i)] == core.block.AIR
+                assert air == carved(9, c, cx * 16 + i, y, 32 + i)
+                if air { caves += 1 }
+            }
+        }
+    }
+    assert caves > 0
+}
+
+test "tree canopies continue across chunk borders" {
+    // regenerate each tree from both sides: a border leaf's trunk must exist in the neighbour
+    let a = Vec.filled<u8>(CHUNK_CELLS, 0)
+    let b = Vec.filled<u8>(CHUNK_CELLS, 0)
+    let seen: u64 = 0
+    for cx in 0..40i32 {
+        generate(5, cx, 0, mut a)
+        generate(5, cx + 1, 0, mut b)
+        for z in 2..14i32 {
+            for y in 70..110i32 {
+                if b[cell(0, y, z)] == core.block.LOG && a[cell(15, y, z)] == core.block.LEAVES { seen += 1 }
+                if b[cell(0, y, z)] == core.block.LOG && b[cell(1, y, z)] == core.block.LEAVES && b[cell(0, y + 1, z)] == core.block.LOG {
+                    assert a[cell(15, y, z)] != core.block.AIR
+                }
+            }
+        }
+    }
+    assert seen > 0
+}
+
+test "codec round trips" (seed: u64) {
+    let a = Vec.filled<u8>(CHUNK_CELLS, 0)
+    generate(seed.to_u32(), 1, 2, mut a)
+    let r = core.Rng { s: seed.to_u32() }
+    if seed > 4 { for i in 0..4096u64 { a[i] = r.below(35).to_u8() } }
+    let e = Vec.filled<u8>(MAX_ENCODED, 0)
+    let n = encode(a, mut e)
+    let b = Vec.filled<u8>(CHUNK_CELLS, 0)
+    assert decode(e.view_of()[0..n], mut b)
+    assert fingerprint(a) == fingerprint(b)
+    assert !decode(e.view_of()[0..n - 1], mut b)
+}
+
+test "coordinates round trip through the torus" (seed: u64) {
+    let g = flat_world(10)
+    let r = core.Rng { s: seed.to_u32() }
+    for _ in 0..200u32 {
+        let x = r.below(48).to_i32()
+        let z = r.below(48).to_i32()
+        let y = (r.below(100) + 11).to_i32()
+        assert g.set(x, y, z, core.block.GLASS)
+        assert g.get(x, y, z) == core.block.GLASS
+        assert g.set(x, y, z, core.block.AIR)
+    }
+    assert g.get(-1, 50, 0) == core.block.VOID && !g.set(-1, 50, 0, core.block.STONE)
+}
+
+test "torch light falls off by taxicab distance" {
+    let g = flat_world(10)
+    assert g.set(24, 12, 24, core.block.TORCH)
+    assert g.light_at(24, 12, 24) & 15 == 14
+    assert g.light_at(27, 12, 26) & 15 == 9
+    assert g.light_at(24, 11, 24) & 15 == 13
+    assert g.light_at(24, 12, 38) & 15 == 0
+}
+
+test "sky light is full in the open, filtered by water and blocked by stone" {
+    let g = flat_world(10)
+    assert g.light_at(20, 11, 20) >> 4 == 15
+    assert g.set(20, 30, 20, core.block.WATER)
+    assert g.light_at(20, 30, 20) >> 4 == 14
+    assert g.set(20, 20, 20, core.block.STONE)
+    assert g.light_at(20, 20, 20) >> 4 == 0
+    assert g.light_at(20, 19, 20) >> 4 == 14
+}
+
+/// Every edit must leave exactly the light a fresh flood would compute.
+test "light removal leaves no residue" (seed: u64) {
+    let g = flat_world(10)
+    let before = fingerprint(g.light)
+    let r = core.Rng { s: seed.to_u32() + 77 }
+    let xs: Vec<i32> = []
+    for i in 0..60u32 {
+        let x = (r.below(30) + 9).to_i32()
+        let y = (r.below(14) + 4).to_i32()
+        let z = (r.below(30) + 9).to_i32()
+        let b = if i % 5 == 0 { core.block.TORCH } else if i % 7 == 0 { core.block.WATER } else if i % 3 == 0 { core.block.AIR } else { core.block.STONE }
+        let _ = g.set(x, y, z, b)
+        xs.push(x)
+        xs.push(y)
+        xs.push(z)
+    }
+    let fresh = Grid.new(2)
+    let c = Vec.filled<u8>(CHUNK_CELLS, 0)
+    for z in 0..3i32 { for x in 0..3i32 { g.extract(g.slot(x, z), mut c); fresh.insert(x, z, c) } }
+    assert fingerprint(g.light) == fingerprint(fresh.light)
+    for k in 0..xs.len() / 3 {
+        let y = xs[k * 3 + 1]
+        let _ = g.set(xs[k * 3], y, xs[k * 3 + 2], if y <= 10 { core.block.STONE } else { core.block.AIR })
+    }
+    assert fingerprint(g.light) == before
+}
+
+test "insertion order does not change light" {
+    let a = Grid.new(2)
+    let b = Grid.new(2)
+    let c = Vec.filled<u8>(CHUNK_CELLS, 0)
+    for k in 0..9i32 {
+        generate(3, k % 3, k / 3, mut c)
+        a.insert(k % 3, k / 3, c)
+        generate(3, 2 - k % 3, 2 - k / 3, mut c)
+        b.insert(2 - k % 3, 2 - k / 3, c)
+    }
+    assert fingerprint(a.blocks) == fingerprint(b.blocks)
+    assert fingerprint(a.light) == fingerprint(b.light)
+}
+
+test "removed chunks become void" {
+    let g = flat_world(10)
+    g.remove(g.slot(1, 1))
+    assert g.get(20, 50, 20) == core.block.VOID && !g.is_loaded(1, 1)
+}

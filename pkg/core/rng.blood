@@ -1,0 +1,100 @@
+/// Hashes, RNG and gradient noise. Everything wraps on purpose.
+namespace core
+
+@inline(always) @overflow(wrap)
+pub fn mix(x: u32) -> u32 {
+    let a = (x ^ (x >> 16)) * 0x7feb_352d
+    let b = (a ^ (a >> 15)) * 0x846c_a68b
+    b ^ (b >> 16)
+}
+
+@inline(always) @overflow(wrap)
+pub fn hash3(seed: u32, x: i32, y: i32, z: i32) -> u32 {
+    mix(seed ^ (x.to_u32() * 0x9e37_79b1 + y.to_u32() * 0x85eb_ca77 + z.to_u32() * 0xc2b2_ae3d))
+}
+
+@derive(Copy, Eq)
+pub struct Rng { pub s: u32 }
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u32 {
+    r.s = r.s + 0x9e37_79b9
+    mix(r.s)
+}
+pub fn Rng.below(mut r: Rng, n: u32) -> u32 requires n > 0 { r.next() % n }
+/// `0 <= x < 1`
+pub fn Rng.unit(mut r: Rng) -> f64 { r.next().to_f64() / 4294967296.0 }
+
+@inline(always)
+priv fn fade(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+@inline(always)
+priv fn mixf(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+@inline(always)
+priv fn grad2(h: u32, x: f32, z: f32) -> f32 {
+    let u = if h & 1 == 0 { x } else { -x }
+    let v = if h & 2 == 0 { z } else { -z }
+    if h & 4 == 0 { u + v } else if h & 8 == 0 { u * 1.4142135 } else { v * 1.4142135 }
+}
+
+/// Gradient noise, roughly -1..1.
+@overflow(wrap)
+pub fn noise2(seed: u32, x: f32, z: f32) -> f32 {
+    let fx = x.floor()
+    let fz = z.floor()
+    let ix = fx.to_i32()
+    let iz = fz.to_i32()
+    let dx = x - fx
+    let dz = z - fz
+    let u = fade(dx)
+    let v = fade(dz)
+    let a = grad2(hash3(seed, ix, 0, iz), dx, dz)
+    let b = grad2(hash3(seed, ix + 1, 0, iz), dx - 1.0, dz)
+    let c = grad2(hash3(seed, ix, 0, iz + 1), dx, dz - 1.0)
+    let d = grad2(hash3(seed, ix + 1, 0, iz + 1), dx - 1.0, dz - 1.0)
+    mixf(mixf(a, b, u), mixf(c, d, u), v)
+}
+
+@inline(always)
+priv fn grad3(h: u32, x: f32, y: f32, z: f32) -> f32 {
+    let k = h & 15
+    let u = if k < 8 { x } else { y }
+    let v = if k < 4 { y } else if k == 12 || k == 14 { x } else { z }
+    (if k & 1 == 0 { u } else { -u }) + (if k & 2 == 0 { v } else { -v })
+}
+
+@overflow(wrap)
+pub fn noise3(seed: u32, x: f32, y: f32, z: f32) -> f32 {
+    let fx = x.floor()
+    let fy = y.floor()
+    let fz = z.floor()
+    let ix = fx.to_i32()
+    let iy = fy.to_i32()
+    let iz = fz.to_i32()
+    let dx = x - fx
+    let dy = y - fy
+    let dz = z - fz
+    let u = fade(dx)
+    let v = fade(dy)
+    let a = mixf(grad3(hash3(seed, ix, iy, iz), dx, dy, dz), grad3(hash3(seed, ix + 1, iy, iz), dx - 1.0, dy, dz), u)
+    let b = mixf(grad3(hash3(seed, ix, iy + 1, iz), dx, dy - 1.0, dz), grad3(hash3(seed, ix + 1, iy + 1, iz), dx - 1.0, dy - 1.0, dz), u)
+    let c = mixf(grad3(hash3(seed, ix, iy, iz + 1), dx, dy, dz - 1.0), grad3(hash3(seed, ix + 1, iy, iz + 1), dx - 1.0, dy, dz - 1.0), u)
+    let d = mixf(grad3(hash3(seed, ix, iy + 1, iz + 1), dx, dy - 1.0, dz - 1.0), grad3(hash3(seed, ix + 1, iy + 1, iz + 1), dx - 1.0, dy - 1.0, dz - 1.0), u)
+    mixf(mixf(a, b, v), mixf(c, d, v), fade(dz))
+}
+
+/// Normalised octave sum of `noise2`.
+@overflow(wrap)
+pub fn fbm2(seed: u32, x: f32, z: f32, octaves: u32) -> f32 {
+    let sum: f32 = 0.0
+    let amp: f32 = 1.0
+    let total: f32 = 0.0
+    let f: f32 = 1.0
+    for i in 0..octaves {
+        sum += noise2(seed + i * 1013, x * f, z * f) * amp
+        total += amp
+        amp *= 0.5
+        f *= 2.0
+    }
+    sum / total
+}

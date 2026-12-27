@@ -1,0 +1,72 @@
+/// Item registry. Ids below 64 are the blocks themselves.
+namespace core.item
+
+pub const STICK: u8 = 64
+pub const COAL: u8 = 65
+pub const IRON: u8 = 66
+pub const GOLD: u8 = 67
+pub const DIAMOND: u8 = 68
+pub const APPLE: u8 = 69
+pub const RAW_PORK: u8 = 70
+pub const COOKED_PORK: u8 = 71
+pub const ROTTEN: u8 = 72
+/// `TOOL + tier * 4 + class`; tiers are wood, stone, iron, gold, diamond.
+pub const TOOL: u8 = 80
+pub const TOOL_END: u8 = 100
+
+@derive(Copy, Eq, Show)
+pub struct Stack { pub id: u8 = 0, pub n: u8 = 0, pub dmg: u16 = 0 }
+
+pub fn is_tool(id: u8) -> bool { id >= TOOL && id < TOOL_END }
+pub fn tool_class(id: u8) -> u8 { if is_tool(id) { (id - TOOL) % 4 } else { core.block.NO_TOOL } }
+pub fn tool_tier(id: u8) -> u64 { if is_tool(id) { ((id - TOOL) / 4).to_u64() } else { 0 } }
+pub fn max_stack(id: u8) -> u8 { if is_tool(id) { 1 } else { 64 } }
+
+priv const SPEED: [f64; 5] = [2.0, 4.0, 6.0, 12.0, 8.0]
+priv const LEVEL: [u8; 5] = [1, 2, 3, 1, 4]
+priv const USES: [u16; 5] = [59, 131, 250, 32, 1561]
+priv const SWORD_DAMAGE: [f64; 5] = [4.0, 5.0, 6.0, 4.0, 7.0]
+
+pub fn speed(id: u8) -> f64 { SPEED[tool_tier(id)] }
+pub fn harvest_level(id: u8) -> u8 { if is_tool(id) { LEVEL[tool_tier(id)] } else { 0 } }
+pub fn durability(id: u8) -> u16 { USES[tool_tier(id)] }
+
+pub fn attack_damage(id: u8) -> f64 {
+    if !is_tool(id) { return 1.0 }
+    let sword = SWORD_DAMAGE[tool_tier(id)]
+    let class = tool_class(id)
+    if class == core.block.SWORD { sword } else if class == core.block.AXE { sword - 1.0 } else { sword - 2.0 }
+}
+
+/// Hunger points and saturation restored, or 0 for inedible.
+pub fn food(id: u8) -> (u32, f64) {
+    match id {
+        69 => (4, 2.4),
+        70 => (3, 1.8),
+        71 => (8, 12.8),
+        72 => (4, 0.8),
+        _ => (0, 0.0),
+    }
+}
+
+/// Smelting result, or 0.
+pub fn smelt(id: u8) -> u8 {
+    match id {
+        6 => core.block.GLASS,
+        4 => core.block.STONE,
+        8 => COAL,
+        12 => IRON,
+        13 => GOLD,
+        70 => COOKED_PORK,
+        _ => 0,
+    }
+}
+
+/// Burn time in ticks, or 0.
+pub fn fuel(id: u8) -> u32 {
+    if id == COAL { return 1600 }
+    if id == core.block.LOG || id == core.block.PLANKS || id == core.block.TABLE { return 300 }
+    if id == STICK { return 100 }
+    if is_tool(id) && tool_tier(id) == 0 { return 200 }
+    0
+}

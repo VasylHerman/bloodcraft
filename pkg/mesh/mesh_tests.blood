@@ -1,0 +1,115 @@
+namespace mesh
+
+struct Out { solid: Vec<u32>, water: Vec<u32>, n: Counts }
+
+priv fn build(blocks: Vec<u8>) -> Out {
+    let light = Vec.filled<u8>(PAD_CELLS, 0xf0)
+    let solid = Vec.filled<u32>(MAX_QUADS * QUAD, 0)
+    let water = Vec.filled<u32>(MAX_FLUID_QUADS * QUAD, 0)
+    let n = section(blocks, light, mut solid, mut water)
+    Out { solid, water, n }
+}
+
+priv fn pad_at(x: i32, y: i32, z: i32) -> u64 { (((z + 1) * 18 + x + 1) * 18 + y + 1).to_u64() }
+
+priv fn side(a: u32, b: u32, s: u32) -> u64 {
+    let p = (a >> s) & 511
+    let r = (b >> s) & 511
+    (if p > r { p - r } else { r - p }).to_u64() / 16
+}
+
+/// Total area, in block faces, of the opaque and cutout quads.
+priv fn area(o: Out) -> u64 {
+    let sum: u64 = 0
+    let cap = o.solid.len() / QUAD
+    for q in 0..cap {
+        if q >= o.n.opaque.to_u64() && q < cap - o.n.cutout.to_u64() { continue }
+        let a = o.solid[q * QUAD]
+        let b = o.solid[q * QUAD + 4]
+        let (dx, dy, dz) = (side(a, b, 0), side(a, b, 9), side(a, b, 18))
+        sum += if dx == 0 { dy * dz } else if dy == 0 { dx * dz } else { dx * dy }
+    }
+    sum
+}
+
+test "a lone block has six faces, a full slab merges" {
+    let b = Vec.filled<u8>(PAD_CELLS, 0)
+    b[pad_at(5, 5, 5)] = core.block.STONE
+    assert build(b).n == Counts { opaque: 6 }
+    for z in -1..=16i32 { for x in -1..=16i32 { b[pad_at(x, 5, z)] = core.block.STONE } }
+    let o = build(b)
+    assert o.n == Counts { opaque: 2 }
+    assert area(o) == 512
+}
+
+test "a buried section emits nothing" {
+    let b = Vec.filled<u8>(PAD_CELLS, core.block.STONE)
+    assert build(b).n == Counts {}
+}
+
+/// Quad area equals the number of exposed faces, so nothing hidden is drawn and nothing is missing.
+test "mesh covers exactly the exposed faces" (seed: u64) {
+    let r = core.Rng { s: seed.to_u32() + 5 }
+    let b = Vec.filled<u8>(PAD_CELLS, 0)
+    let fill = r.below(90) + 5
+    for i in 0..PAD_CELLS {
+        if r.below(100) < fill { b[i] = [core.block.STONE, core.block.DIRT, core.block.GLASS, core.block.LEAVES][r.below(4).to_u64()] }
+    }
+    let faces: u64 = 0
+    for z in 0..16i32 {
+        for x in 0..16i32 {
+            for y in 0..16i32 {
+                let c = b[pad_at(x, y, z)]
+                if c == 0 { continue }
+                for d in [(1i32, 0i32, 0i32), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+                    let f = b[pad_at(x + d.0, y + d.1, z + d.2)]
+                    if !core.block.is_opaque(f) && (f != c || c == core.block.LEAVES) { faces += 1 }
+                }
+            }
+        }
+    }
+    assert area(build(b)) == faces
+}
+
+test "corners darken next to a wall" {
+    let b = Vec.filled<u8>(PAD_CELLS, 0)
+    b[pad_at(5, 5, 5)] = core.block.STONE
+    b[pad_at(6, 6, 5)] = core.block.STONE
+    let o = build(b)
+    let dark: u64 = 0
+    for q in 0..o.n.opaque.to_u64() { for k in 0..4u64 { if o.solid[q * QUAD + k * 2] >> 30 < 3 { dark += 1 } } }
+    assert dark > 0
+}
+
+test "worst cases fit their buffers" {
+    let b = Vec.filled<u8>(PAD_CELLS, core.block.TORCH)
+    assert build(b).n.cutout == 20480
+    for z in -1..=16i32 { for x in -1..=16i32 { for y in -1..=16i32 { b[pad_at(x, y, z)] = if (x + y + z) & 1 == 0 { core.block.LEAVES } else { core.block.AIR } } } }
+    assert build(b).n.cutout == 12288
+    for z in -1..=16i32 { for x in -1..=16i32 { for y in -1..=16i32 { b[pad_at(x, y, z)] = if (x + y + z) & 1 == 0 { core.block.WATER } else { core.block.AIR } } } }
+    assert build(b).n.fluid == 12288
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budgeted(blocks: [u8], light: [u8], mut solid: [u32], mut water: [u32]) -> Counts { section(blocks, light, mut solid, mut water) }
+
+test "meshing does not allocate" {
+    let b = Vec.filled<u8>(PAD_CELLS, 0)
+    let r = core.Rng { s: 1 }
+    for i in 0..PAD_CELLS { b[i] = r.below(35).to_u8() }
+    let solid = Vec.filled<u32>(MAX_QUADS * QUAD, 0)
+    let water = Vec.filled<u32>(MAX_FLUID_QUADS * QUAD, 0)
+    assert budgeted(b, b, mut solid, mut water).opaque > 0
+}
+
+test "tiles for real blocks and items are not blank" {
+    let px = Vec.filled<u32>(18432, 0)
+    mesh.art.paint(mut px)
+    for id in 1..100u32 {
+        if (id >= 35 && id < 64) || (id > 72 && id < 80) { continue }
+        let t = mesh.art.icon(id.to_u8()).to_u64()
+        let lit: u64 = 0
+        for i in 0..256u64 { if px[t * 256 + i] >> 24 != 0 { lit += 1 } }
+        assert lit > 12
+    }
+}
