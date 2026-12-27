@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 139
+pub const TILES: u32 = 149
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -171,6 +171,8 @@ pub const PLATE_TILES: u32 = 110
 pub const FARM_TILES: u32 = 116
 /// Ladder, arrow, bow, bone, a skull's face.
 pub const BOW_TILES: u32 = 134
+/// String, feather, flint, raw and cooked chicken, spider, its face, chicken, its face, beak.
+pub const CRITTER_TILES: u32 = 139
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
@@ -182,6 +184,7 @@ pub fn icon(id: u8) -> u32 {
     if id >= core.item.SEEDS && id <= core.item.BREAD { return FARM_TILES + 10 + (id - core.item.SEEDS).to_u32() }
     if core.item.is_armor(id) { return CHEST_TILES + 19 + (id - core.item.ARMOR).to_u32() }
     if id < 64 { return core.block.texture(id, 5) }
+    if id >= core.item.STRING { return CRITTER_TILES + (id - core.item.STRING).to_u32() }
     if id < core.item.TOOL { return ITEM_TILES + (id - 64).to_u32() }
     TOOL_TILES + (id - core.item.TOOL).to_u32()
 }
@@ -289,6 +292,43 @@ priv fn bow_tile(k: u32, x: i32, y: i32) -> u32 {
     hex(0xd4d4cc, s)
 }
 
+priv fn critter_tile(k: u32, x: i32, y: i32) -> u32 {
+    let s = 215 + rnd(80 + k, x, y) / 7
+    let u = x + y
+    let v = x - y
+    match k {
+        // a loose tangle
+        0 => {
+            let bend = [0i32, 1, 2, 2, 1, 0, -1, -2, -2, -1][(u % 10).to_u64()]
+            if u > 4 && u < 27 && (v - bend).abs() <= 1 { hex(0xe6e6e6, s) } else { 0 }
+        }
+        1 => {
+            let wide = if u < 9 { 0 } else if u > 24 { (28 - u) / 2 } else { 3 }
+            if u < 4 || u > 27 || v.abs() > wide { 0 } else if v == 0 { hex(0xb8b8b8, s) } else if (u + v) % 7 == 0 { 0 } else { hex(0xf4f4f4, s) }
+        }
+        2 => {
+            let d = (x * 2 - 15).abs() + (y * 2 - 14).abs() * 3 / 4
+            if d > 11 || (x > 9 && y > 10) { 0 } else { hex(if v > 1 { 0x2e2e32 } else { 0x4c4c52 }, s) }
+        }
+        3 | 4 => {
+            let dx = x * 2 - 17
+            let dy = y * 2 - 17
+            let r = dx * dx + dy * dy + dx * dy / 2
+            if r < 95 { return hex(if k == 3 { 0xf2b8a4 } else { 0xb9763a }, s) }
+            if r < 125 { return hex(if k == 3 { 0xd99a86 } else { 0x8a5226 }, s) }
+            if u < 13 && u > 5 && v.abs() < 2 { hex(0xf2ecdc, s) } else { 0 }
+        }
+        5 => hex(0x3a322c, s - 20 + rnd(90, x / 2, y / 2) / 5),
+        6 => {
+            let eye = (y > 7 && y < 11 && ((x > 1 && x < 5) || (x > 10 && x < 14))) || (y > 11 && y < 14 && (x == 5 || x == 6 || x == 9 || x == 10))
+            if eye { hex(0xc22a20, 256) } else if y < 4 && (x == 5 || x == 10) { hex(0x8a8078, 256) } else { hex(0x3a322c, s - 10) }
+        }
+        8 => if y > 9 && y < 12 && (x < 3 || x > 12) { hex(0x181410, 256) } else if y < 5 && x > 5 && x < 10 { hex(0xc8322a, s) } else { hex(0xf0eee8, s) },
+        9 => hex(0xe0a030, s),
+        _ => hex(0xf0eee8, s - 8),
+    }
+}
+
 priv fn sheep_tile(k: u32, x: i32, y: i32) -> u32 {
     let s = 235 + rnd(43, x, y) / 12
     if k == 14 { return hex(0xe9e7e0, 218 + rnd(44, x / 2, y / 2) / 8 + rnd(45, x, y) / 16) }
@@ -355,6 +395,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
     if t < TOOL_TILES { return item_tile((t - ITEM_TILES + 64).to_u8(), x, y) }
     if t < SKIN_TILES { return tool_tile((t - TOOL_TILES).to_u8() + core.item.TOOL, x, y) }
     if t < CRACK_TILES { return skin_tile(t - SKIN_TILES, x, y) }
+    if t >= CRITTER_TILES { return critter_tile(t - CRITTER_TILES, x, y) }
     if t >= BOW_TILES { return bow_tile(t - BOW_TILES, x, y) }
     if t >= FARM_TILES { return farm_tile(t - FARM_TILES, x, y) }
     if t >= PLATE_TILES { return plate_tile(t - PLATE_TILES, x, y) }
@@ -366,7 +407,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 35584 {
+pub fn paint(mut out: [u32]) requires out.len() >= 38144 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

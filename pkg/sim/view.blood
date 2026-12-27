@@ -14,6 +14,8 @@ pub const FRIENDS: f32 = 103.0
 pub const PLATES: f32 = 110.0
 /// Bone, then a skull's face.
 pub const BONES: f32 = 137.0
+/// Spider, its face, chicken, its face, beak.
+pub const CRITTERS: f32 = 144.0
 
 priv fn mixd(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
 pub fn between(a: Vec3, b: Vec3, t: f64) -> Vec3 { Vec3 { x: mixd(a.x, b.x, t), y: mixd(a.y, b.y, t), z: mixd(a.z, b.z, t) } }
@@ -203,6 +205,29 @@ pub fn Game.boxes(g: Game, t: f64, icon: u8 -> u32, mut out: [f32]) -> u64 {
             }
             let bow = icon(core.item.BOW).to_f32()
             put(mut out, mut n, e, bow_part(0.275, 1.42, 1.45, bow))
+        } else if m.kind == SPIDER {
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.55, pz: 0.5, oy: 0.0, oz: 0.0, hx: 0.31, hy: 0.25, hz: 0.37, pitch: 0.1, tile: CRITTERS, front: CRITTERS })
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.5, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.19, hy: 0.18, hz: 0.19, pitch: 0.0, tile: CRITTERS, front: CRITTERS })
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.5, pz: -0.4, oy: 0.0, oz: 0.0, hx: 0.25, hy: 0.23, hz: 0.24, pitch: 0.0, tile: CRITTERS, front: CRITTERS + 1.0 })
+            // each leg goes out, then down
+            for k in 0..8u32 {
+                let side = if k & 1 == 0 { 1.0 } else { -1.0 }
+                let row = (k / 2).to_f64() - 1.5
+                let w = if (k / 2 + k) & 1 == 0 { a } else { -a }
+                let z = row * 0.26 + w * 0.12
+                put(mut out, mut n, e, Part { px: side * 0.46, py: 0.6, pz: z, oy: 0.0, oz: 0.0, hx: 0.3, hy: 0.045, hz: 0.045, pitch: 0.0, tile: CRITTERS, front: CRITTERS })
+                put(mut out, mut n, e, Part { px: side * 0.76, py: 0.6, pz: z, oy: -0.3, oz: 0.0, hx: 0.045, hy: 0.3, hz: 0.045, pitch: w * 0.4 - row * 0.2, tile: CRITTERS, front: CRITTERS })
+            }
+        } else if m.kind == CHICKEN {
+            let (body, beak) = (CRITTERS + 2.0, CRITTERS + 4.0)
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.42, pz: 0.03, oy: 0.0, oz: 0.0, hx: 0.17, hy: 0.16, hz: 0.24, pitch: 0.0, tile: body, front: body })
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.66, pz: -0.24, oy: 0.0, oz: 0.0, hx: 0.11, hy: 0.17, hz: 0.1, pitch: 0.0, tile: body, front: body + 1.0 })
+            put(mut out, mut n, e, Part { px: 0.0, py: 0.68, pz: -0.38, oy: 0.0, oz: 0.0, hx: 0.08, hy: 0.04, hz: 0.06, pitch: 0.0, tile: beak, front: beak })
+            for k in 0..2u32 {
+                let side = if k == 0 { 1.0 } else { -1.0 }
+                put(mut out, mut n, e, Part { px: side * 0.2, py: 0.54, pz: 0.03, oy: -0.12, oz: 0.0, hx: 0.03, hy: 0.12, hz: 0.18, pitch: 0.0, tile: body, front: body })
+                put(mut out, mut n, e, Part { px: side * 0.09, py: 0.28, pz: 0.03, oy: -0.13, oz: 0.0, hx: 0.025, hy: 0.15, hz: 0.025, pitch: a * side, tile: beak, front: beak })
+            }
         } else {
             put(mut out, mut n, e, Part { px: 0.0, py: 1.7, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.24, hz: 0.24, pitch: 0.0, tile: SKIN + 2.0, front: SKIN + 5.0 })
             put(mut out, mut n, e, Part { px: 0.0, py: 1.1, pz: 0.0, oy: 0.0, oz: 0.0, hx: 0.24, hy: 0.36, hz: 0.12, pitch: 0.0, tile: SKIN + 3.0, front: SKIN + 3.0 })

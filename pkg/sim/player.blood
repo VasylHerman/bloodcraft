@@ -260,6 +260,7 @@ pub fn yields(b: u8, roll: u32) -> u8 {
     match b {
         1 => core.block.COBBLE,
         2 | 32 | 128 | 129 => core.block.DIRT,
+        7 => if roll % 10 == 0 { core.item.FLINT } else { b },
         29 => if roll % 8 == 0 { core.item.SEEDS } else { 0 },
         137 => core.item.WHEAT,
         9 => if roll % 200 == 0 { core.item.APPLE } else if roll % 20 == 1 { core.block.SAPLING } else { 0 },

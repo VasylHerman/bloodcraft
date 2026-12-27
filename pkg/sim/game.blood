@@ -32,6 +32,8 @@ pub const SND_SHEEP: u32 = 15
 pub const SND_BANG: u32 = 16
 pub const SND_SKELETON: u32 = 17
 pub const SND_BOW: u32 = 18
+pub const SND_SPIDER: u32 = 19
+pub const SND_CHICKEN: u32 = 20
 pub const NOTE_DAY: u32 = 1
 pub const NOTE_DANGER: u32 = 2
 pub const NOTE_NO_BED: u32 = 3
@@ -146,7 +148,7 @@ pub fn darkness(time: u64) -> f64 {
     (23961.0 - t) / 1631.0 * 11.0
 }
 
-priv fn hearing(kind: u32) -> f64 { if kind == SND_ZOMBIE || kind == SND_SKELETON || kind == SND_BANG { 24.0 } else { 16.0 } }
+priv fn hearing(kind: u32) -> f64 { if kind == SND_ZOMBIE || kind == SND_SKELETON || kind == SND_SPIDER || kind == SND_BANG { 24.0 } else { 16.0 } }
 fn away(a: Vec3, b: Vec3) -> f64 { ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)).sqrt() }
 
 /// Make a sound, if anybody is close enough to hear it.

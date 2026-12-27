@@ -117,7 +117,8 @@ test "the bow shoots arrows" {
     g.me.buttons = 0
     run(mut g, 8)
     let left = g.mobs[0].health
-    assert left <= 14.0 && left >= 10.0 && g.arrows.len() == 0 && g.me.slots[5].n == 2 && g.me.slots[0].dmg == 1
+    // the sun may take one more
+    assert left <= 14.0 && left >= 9.0 && g.arrows.len() == 0 && g.me.slots[5].n == 2 && g.me.slots[0].dmg == 1
     // barely drawn: nothing happens
     g.mobs.clear()
     g.me.buttons = USE
@@ -181,4 +182,36 @@ test "guests see arrows and climb as the server says" {
         if t > 5 { assert away(guess, v.me.body.pos) < 0.000001 }
     }
     assert s.me.body.pos.y > 14.0 && v.arrows.len() == 1 && away(v.arrows[0].vel, s.arrows[0].pos) < 0.02
+}
+
+test "bows and arrows can be made" {
+    let (s, t) = (core.item.STICK, core.item.STRING)
+    assert craft([0, s, t, s, 0, t, 0, s, t]).id == core.item.BOW && craft([t, s, 0, t, 0, s, t, s, 0]).id == core.item.BOW
+    assert craft([0, core.item.FLINT, 0, 0, s, 0, 0, core.item.FEATHER, 0]) == core.item.Stack { id: core.item.ARROW, n: 4 }
+    for id in core.item.STRING..=core.item.COOKED_CHICKEN { assert core.item.exists(id) && !core.block.exists(id) && core.item.max_stack(id) == 64 }
+}
+
+test "gravel hides flint" {
+    let n: u32 = 0
+    for roll in 0..1000u32 { if yields(core.block.GRAVEL, roll) == core.item.FLINT { n += 1 } else { assert yields(core.block.GRAVEL, roll) == core.block.GRAVEL } }
+    assert n == 100
+}
+
+test "arrows survive a save" {
+    let g = arena()
+    g.fly(Vec3 { x: 24.5, y: 13.0, z: 30.5 }, Vec3 { x: 0.0, y: 0.0, z: 1.0 }, true, true)
+    g.fly(Vec3 { x: 20.5, y: 12.0, z: 20.5 }, Vec3 { x: 0.0, y: -1.0, z: 0.0 }, false, false)
+    run(mut g, 3)
+    assert g.arrows.len() == 2 && !g.arrows[0].stuck && g.arrows[1].stuck
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    let h = arena()
+    assert h.load(w.view_of()[0..n]) && !h.load(w.view_of()[0..n - 1])
+    assert h.arrows.len() == 2 && h.arrows[0].mine && h.arrows[0].full && !h.arrows[1].mine && h.arrows[1].stuck
+    assert h.arrows[0].pos == g.arrows[0].pos && h.arrows[0].vel == g.arrows[0].vel && h.arrows[1].age == g.arrows[1].age
+    // waits, ageless, where nothing is loaded
+    h.arrows[0].pos.x = 5000.0
+    let age = h.arrows[0].age
+    run(mut h, 5)
+    assert h.arrows.len() == 2 && h.arrows[0].age == age && h.arrows[0].pos.x == 5000.0
 }

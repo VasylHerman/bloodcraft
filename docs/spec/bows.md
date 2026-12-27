@@ -16,7 +16,11 @@ Written before the code, from memory; no page was read.
 | Damage | ceil(2 * speed); at full draw plus 0 to half of that and 1 more | recalled | the bow shoots arrows |
 | Sticking | stays 1200 ticks; falls when its block goes; only a player's own kind can be picked up | recalled | arrows fly and stick |
 | Bow | 384 shots | recalled | - |
+| Making a bow | 3 string in a column beside a bend of 3 sticks | recalled | bows and arrows can be made |
+| Making arrows | flint over a stick over a feather gives 4 | recalled | bows and arrows can be made |
+| Flint | 1 in 10 gravel | recalled | gravel hides flint |
+| Saving | place, speed, direction, age and owner of every arrow; one in a chunk that is not loaded waits | our own | arrows survive a save |
 
-Gaps: bows and arrows cannot be crafted, they only come from skeletons. Skeletons drop no bones, do not
+Gaps: skeletons drop no bones, do not
 circle and carry unlimited arrows. Arrows pass through mobs of the same side, and players' arrows through other
-players. Drawing does not slow walking. Arrows in the air or stuck in a block are not saved.
+players. Drawing does not slow walking.

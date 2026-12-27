@@ -429,7 +429,7 @@ priv fn Game.take_mobs(mut g: Game, d: [u32], ox: f64, oz: f64) {
         let w = d[k * 3..k * 3 + 3]
         let id = w[0] & 0xffff
         let kind = (w[0] >> 24 & 7).to_u8()
-        if kind > SKELETON { continue }
+        if kind > CHICKEN { continue }
         let pos = get_at(w, ox, oz)
         let yaw = (w[0] >> 16 & 255).to_f64() / 256.0 * std.f64.PI * 2.0
         let at = g.mobs.len()

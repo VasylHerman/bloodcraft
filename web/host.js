@@ -111,9 +111,9 @@ async function visit(world) {
 
 async function play(seed, net) {
   const module = await WebAssembly.compileStreaming(fetch('game.wasm')), w = open(module), e = w.e
-  const px = w.alloc(160 * 1024), count = e.bc_paint(px, 160 * 256), itemPtr = w.alloc(512)
-  e.bc_items(itemPtr, 128)
-  const tiles = w.view('u8', px, count * 1024).slice(), items = w.view('u32', itemPtr, 128).slice()
+  const px = w.alloc(160 * 1024), count = e.bc_paint(px, 160 * 256), itemPtr = w.alloc(640)
+  e.bc_items(itemPtr, 160)
+  const tiles = w.view('u8', px, count * 1024).slice(), items = w.view('u32', itemPtr, 160).slice()
   const canvas = $('gl'), renderer = createRenderer(canvas, tiles, count)
   const h = e.bc_init(seed, radius)
   const view = w.alloc(96), hud = w.alloc(HUD * 4), boxes = w.alloc(BOXES * 64), events = w.alloc(1024)

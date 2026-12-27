@@ -509,9 +509,9 @@ test "version 4 saves still load" {
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
     // version 4 had no armour words between the bed and the counts
-    let v = Vec.filled<u32>(n - 4, 0)
-    let cut = n - MOB_WORDS - 6
-    for i in 0..n - 4 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
+    let v = Vec.filled<u32>(n - 5, 0)
+    let cut = n - MOB_WORDS - 7
+    for i in 0..n - 5 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
     v[0] = 4
     let h = Game.new(1, 2)
     h.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
@@ -913,7 +913,7 @@ test "version 1 saves still load" {
     // version 1 had no chest count, bed, armour, mobs or drops
     w[0] = 1
     let h = Game.new(1, 2)
-    assert h.load(w.view_of()[0..n - 10])
+    assert h.load(w.view_of()[0..n - 11])
     assert h.me.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
 
@@ -1119,7 +1119,7 @@ test "mobs and drops survive a save" {
 }
 
 test "the largest save fits its buffer" {
-    assert FIXED + 1 + MAX_FURNACES * FURNACE_WORDS + 1 + MAX_CHESTS * CHEST_WORDS + 5 + MAX_MOBS * MOB_WORDS + MAX_DROPS * DROP_WORDS + 4 <= SAVE_WORDS
+    assert FIXED + 1 + MAX_FURNACES * FURNACE_WORDS + 1 + MAX_CHESTS * CHEST_WORDS + 5 + MAX_MOBS * MOB_WORDS + MAX_DROPS * DROP_WORDS + 5 + MAX_ARROWS * ARROW_WORDS <= SAVE_WORDS
 }
 
 /// Damaged saves must be refused or loaded, never crash.

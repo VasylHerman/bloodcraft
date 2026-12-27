@@ -47,6 +47,8 @@ export function createAudio() {
     // bones knocking
     17: (v, hit) => { for (let i = 0; i < (hit ? 2 : 5); i++) { tone(v * 0.35, 0.05, 900 - i * 90, 520, 'triangle', i * 0.075); hiss(v * 0.5, 0.04, 1900, 3, i * 0.075) } },
     18: (v) => { tone(v * 0.4, 0.14, 420, 150, 'triangle'); hiss(v * 0.5, 0.16, 1700, 1) },
+    19: (v, hit) => { hiss(v * 0.7, hit ? 0.2 : 0.5, 3000, 2); tone(v * 0.2, hit ? 0.2 : 0.45, 640, 420, 'sawtooth') },
+    20: (v, hit) => { for (let i = 0; i < (hit ? 1 : 3); i++) tone(v * 0.25, 0.09, i === 2 ? 760 : 560, 430, 'square', i * 0.13) },
     14: (v, open) => { tone(v * 0.15, 0.16, open ? 320 : 420, open ? 460 : 300, 'sawtooth'); hiss(v * 0.7, 0.1, 600, 1.5, 0.1); tone(v * 0.4, 0.08, 160, 80, 'sine', 0.1) },
   }
   return {

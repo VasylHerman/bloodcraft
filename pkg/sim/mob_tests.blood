@@ -1,0 +1,68 @@
+namespace sim
+
+test "spiders climb walls" {
+    let g = arena()
+    g.time = 18000
+    for z in 20..29i32 { for x in 20..29i32 { for y in 11..16i32 { if x == 20 || x == 28 || z == 20 || z == 28 { put_block(mut g, x, y, z, core.block.STONE) } } } }
+    mob_at(mut g, SPIDER, 24.5, 36.5)
+    let top: f64 = 0.0
+    let hit = false
+    for _ in 0..400u32 {
+        g.mobs.truncate(1)
+        g.tick()
+        top = std.f64.max(top, g.mobs[0].body.pos.y)
+        if g.me.health < 20.0 { hit = true }
+    }
+    assert top >= 16.0 && hit
+}
+
+test "spiders are calm by day" {
+    let g = arena()
+    mob_at(mut g, SPIDER, 24.5, 28.5)
+    let m = Mob.new(SPIDER, Vec3 { x: 24.5, y: 11.0, z: 28.5 })
+    for _ in 0..200u32 {
+        g.mobs[0].body.pos = m.body.pos
+        g.mobs.truncate(1)
+        g.tick()
+    }
+    assert g.me.health == 20.0 && g.mobs[0].health == 16.0 && !g.mobs[0].angry
+    g.damage_mob(0, 1.0)
+    for _ in 0..60u32 {
+        g.mobs.truncate(1)
+        g.tick()
+    }
+    assert g.me.health < 20.0
+}
+
+test "chickens fall slowly" {
+    let g = arena()
+    g.mobs.clear()
+    g.mobs.push(Mob.new(CHICKEN, Vec3 { x: 24.5, y: 21.0, z: 30.5 }))
+    g.mobs.push(Mob.new(PIG, Vec3 { x: 30.5, y: 21.0, z: 30.5 }))
+    run(mut g, 30)
+    assert g.mobs[1].body.pos.y == 11.0 && g.mobs[0].body.pos.y > 15.0
+    run(mut g, 120)
+    assert g.mobs[0].body.pos.y == 11.0 && g.mobs[0].health == 4.0
+}
+
+test "spiders and chickens drop things" {
+    let string: u32 = 0
+    let feathers: u32 = 0
+    for seed in 0..40u32 {
+        let g = arena()
+        g.rng.s += seed
+        g.me.body.pos = Vec3 { x: 34.5, y: 11.0, z: 34.5 }
+        g.mobs.clear()
+        mob_at(mut g, SPIDER, 14.5, 14.5)
+        mob_at(mut g, CHICKEN, 18.5, 14.5)
+        g.damage_mob(0, 20.0)
+        g.damage_mob(1, 20.0)
+        let meat: u32 = 0
+        for d in g.drops {
+            let n = d.s.n.to_u32()
+            if d.s.id == core.item.STRING { string += n } else if d.s.id == core.item.FEATHER { feathers += n } else if d.s.id == core.item.RAW_CHICKEN { meat += n }
+        }
+        assert meat == 1
+    }
+    assert string > 20 && string < 60 && feathers > 20 && feathers < 60
+}

@@ -23,7 +23,7 @@ pub struct Arrow {
 }
 
 fn stops_arrow(b: u8) -> bool { core.block.is_solid(b) || core.block.is_door(b) }
-priv fn length(v: Vec3) -> f64 { (v.x * v.x + v.y * v.y + v.z * v.z).sqrt() }
+fn length(v: Vec3) -> f64 { (v.x * v.x + v.y * v.y + v.z * v.z).sqrt() }
 priv fn along(p: Vec3, d: Vec3, k: f64) -> Vec3 { Vec3 { x: p.x + d.x * k, y: p.y + d.y * k, z: p.z + d.z * k } }
 
 /// Whether nothing solid is between the heads of two bodies.
@@ -100,8 +100,10 @@ pub fn Game.tick_arrows(mut g: Game) {
 /// False once the arrow is gone.
 priv fn Game.arrow_step(mut g: Game, mut a: Arrow) -> bool {
     a.prev = a.pos
+    // waits for somebody to come near
+    if !g.grid.is_loaded(cell_of(a.pos.x) >> 4, cell_of(a.pos.z) >> 4) { return true }
     a.age += 1
-    if a.age > STUCK_TICKS || a.pos.y < -8.0 || !g.grid.is_loaded(cell_of(a.pos.x) >> 4, cell_of(a.pos.z) >> 4) { return false }
+    if a.age > STUCK_TICKS || a.pos.y < -8.0 { return false }
     if a.stuck {
         let into = along(a.pos, facing(a.yaw, a.pitch), 0.1)
         if !stops_arrow(g.grid.get(cell_of(into.x), cell_of(into.y), cell_of(into.z))) {

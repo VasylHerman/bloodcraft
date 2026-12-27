@@ -1,8 +1,8 @@
 /// Player save: a flat list of words. Chunks are saved separately by `world.encode`.
 namespace sim
 
-/// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops, 5 armour after the bed.
-const SAVE_VERSION: u32 = 5
+/// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops, 5 armour after the bed, 6 arrows at the end.
+const SAVE_VERSION: u32 = 6
 const STACKS: u64 = 45
 const FIXED: u64 = 65
 const FURNACE_WORDS: u64 = 9
@@ -12,6 +12,7 @@ const MOB_WORDS: u64 = 10
 const MAX_MOBS: u64 = 128
 const DROP_WORDS: u64 = 9
 const MAX_DROPS: u64 = 512
+const ARROW_WORDS: u64 = 15
 pub const SAVE_WORDS: u64 = 49152
 
 fn put_f64(mut out: [u32], at: u64, v: f64) {
@@ -108,6 +109,16 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
     }
     out[counts] = mobs
     out[counts + 1] = drops
+    out[at] = g.arrows.len().to_u32()
+    at += 1
+    for a in g.arrows {
+        put_vec(mut out, at, a.pos)
+        put_vec(mut out, at + 6, a.vel)
+        out[at + 12] = a.yaw.to_f32().to_bits()
+        out[at + 13] = a.pitch.to_f32().to_bits()
+        out[at + 14] = a.age | (if a.stuck { 1 << 16 } else { 0 }) | (if a.mine { 1 << 17 } else { 0 }) | (if a.full { 1 << 18 } else { 0 })
+        at += ARROW_WORDS
+    }
     at
 }
 
@@ -135,7 +146,15 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
         drops = d[living + 1].to_u64()
         living += 2
     }
-    if mobs > MAX_MOBS || drops > MAX_DROPS || d.len() != living + mobs * MOB_WORDS + drops * DROP_WORDS { return false }
+    if mobs > MAX_MOBS || drops > MAX_DROPS { return false }
+    let shot = living + mobs * MOB_WORDS + drops * DROP_WORDS
+    let arrows: u64 = 0
+    if d[0] >= 6 {
+        if d.len() <= shot { return false }
+        arrows = d[shot].to_u64()
+        shot += 1
+    }
+    if arrows > MAX_ARROWS || d.len() != shot + arrows * ARROW_WORDS { return false }
     let pos = Vec3 { x: get_f64(d, 4), y: get_f64(d, 6), z: get_f64(d, 8) }
     let health = get_f64(d, 10)
     let saturation = get_f64(d, 12)
@@ -171,6 +190,7 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     }
     // after `close_screen`, which may throw items
     if d[0] >= 4 { g.load_living(d, living, mobs, drops) }
+    g.load_arrows(d, shot, arrows)
     g.furnaces.clear()
     for i in 0..n {
         let at = FIXED + 1 + i * FURNACE_WORDS
@@ -195,7 +215,7 @@ priv fn Game.load_living(mut g: Game, d: [u32], from: u64, mobs: u64, drops: u64
         let pos = get_vec(d, at + 1)
         let yaw = std.f32.from_bits(d[at + 7]).to_f64()
         let health = get_f64(d, at + 8)
-        if d[at] <= SKELETON.to_u32() && d[at] != FRIEND.to_u32() && sane(pos) && health > 0.0 && health <= 20.0 && yaw.abs() < 100.0 {
+        if d[at] <= CHICKEN.to_u32() && d[at] != FRIEND.to_u32() && sane(pos) && health > 0.0 && health <= 20.0 && yaw.abs() < 100.0 {
             let m = Mob.new(d[at].to_u8(), pos)
             m.yaw = yaw
             m.prev_yaw = yaw
@@ -213,6 +233,20 @@ priv fn Game.load_living(mut g: Game, d: [u32], from: u64, mobs: u64, drops: u64
             g.drops[g.drops.len() - 1].age = d[at + 7]
         }
         at += DROP_WORDS
+    }
+}
+
+priv fn Game.load_arrows(mut g: Game, d: [u32], from: u64, n: u64) {
+    g.arrows.clear()
+    for i in 0..n {
+        let at = from + i * ARROW_WORDS
+        let pos = get_vec(d, at)
+        let vel = get_vec(d, at + 6)
+        let yaw = std.f32.from_bits(d[at + 12]).to_f64()
+        let pitch = std.f32.from_bits(d[at + 13]).to_f64()
+        if !sane(pos) || !(length(vel) < 10.0) || !(yaw.abs() < 10.0) || !(pitch.abs() < 10.0) { continue }
+        let w = d[at + 14]
+        g.arrows.push(Arrow { id: g.number(), pos, prev: pos, vel, yaw, pitch, age: w & 0xffff, stuck: w & (1 << 16) != 0, mine: w & (1 << 17) != 0, full: w & (1 << 18) != 0 })
     }
 }
 
