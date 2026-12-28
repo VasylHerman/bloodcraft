@@ -1,0 +1,239 @@
+namespace sim
+
+const LOW: u8 = core.block.SLABS
+const HIGH: u8 = core.block.SLABS + 1
+/// Wooden stairs with the tall side to -x, +x, -z and +z.
+const UP: u8 = core.block.STAIRS
+
+priv fn half_at(g: Game, x: i32, y: i32, z: i32) -> u8 { g.grid.get(x, y, z) }
+
+/// A flight up towards -z, `n` steps from z = 21 on, ten wide.
+priv fn flight(mut g: Game, n: i32) {
+    for i in 0..n {
+        for x in 20..30i32 {
+            for y in 11..11 + i { put_block(mut g, x, y, 21 - i, core.block.STONE) }
+            put_block(mut g, x, 11 + i, 21 - i, UP + 2)
+        }
+    }
+}
+
+test "slabs and stairs are made and give themselves back" {
+    for i in 0..3u64 {
+        let m = core.block.MATERIALS[i]
+        let k = i.to_u8()
+        assert craft([0, 0, 0, 0, 0, 0, m, m, m]) == core.item.Stack { id: core.block.SLAB + k, n: 6 }
+        let up = core.item.Stack { id: core.block.STAIR + k, n: 4 }
+        assert craft([m, 0, 0, m, m, 0, m, m, m]) == up && craft([0, 0, m, 0, m, m, m, m, m]) == up
+        for id in [core.block.SLAB + k, core.block.STAIR + k] { assert core.item.exists(id) && !core.block.exists(id) && core.item.max_stack(id) == 64 }
+        for p in 0..3u8 { assert yields(LOW + k * 3 + p, 0) == core.block.SLAB + k && core.block.exists(LOW + k * 3 + p) }
+        for p in 0..8u8 {
+            let b = UP + k * 8 + p
+            assert yields(b, 0) == core.block.STAIR + k && core.block.exists(b) && core.block.base(b) == m && material(b) == material(m)
+        }
+        assert core.block.mining(LOW + k * 3).hardness == core.block.mining(m).hardness
+    }
+    assert core.item.fuel(core.block.SLAB) == 150 && core.item.fuel(core.block.STAIR) == 300 && core.item.fuel(core.block.SLAB + 1) == 0
+    assert !core.block.exists(UP + 24) && !core.item.exists(core.block.STAIR + 3)
+}
+
+test "walking up stairs needs no jump" {
+    for keys in [FORWARD, FORWARD | HOP, FORWARD | SPRINT, FORWARD | SPRINT | HOP, FORWARD | SNEAK] {
+        let g = arena()
+        flight(mut g, 5)
+        g.me.buttons = keys
+        let n: u32 = 0
+        while g.me.body.pos.y < 16.0 && n < 300 {
+            g.tick()
+            n += 1
+            // never in the air
+            assert g.me.body.vel.y < 0.0
+        }
+        assert near(g.me.body.pos.y, 16.0, 0.0001)
+    }
+    // half a block, then the other half, but not a whole one
+    let g = arena()
+    for x in 20..30i32 {
+        put_block(mut g, x, 11, 21, LOW)
+        put_block(mut g, x, 11, 20, core.block.STONE)
+        for y in 11..13i32 { put_block(mut g, x, y, 18, core.block.STONE) }
+    }
+    put_block(mut g, 24, 11, 19, core.block.STONE)
+    g.me.buttons = FORWARD
+    run(mut g, 60)
+    assert near(g.me.body.pos.y, 12.0, 0.0001) && near(g.me.body.pos.z, 19.3, 0.0001)
+    // no room above
+    let h = arena()
+    for x in 20..30i32 {
+        put_block(mut h, x, 11, 21, LOW)
+        put_block(mut h, x, 13, 21, core.block.STONE)
+    }
+    h.me.buttons = FORWARD
+    run(mut h, 40)
+    assert near(h.me.body.pos.y, 11.0, 0.0001) && near(h.me.body.pos.z, 22.3, 0.0001)
+}
+
+test "stairs block from behind and items do not climb" {
+    let g = arena()
+    for x in 20..30i32 { put_block(mut g, x, 11, 21, UP + 3) }
+    g.me.buttons = FORWARD
+    run(mut g, 40)
+    assert near(g.me.body.pos.z, 22.3, 0.0001)
+    g.me.buttons = FORWARD | HOP
+    run(mut g, 40)
+    assert g.me.body.pos.z < 20.0
+    g.drops.clear()
+    put_block(mut g, 14, 11, 14, LOW)
+    g.drop_at(Vec3 { x: 14.5, y: 11.0, z: 15.3 }, Vec3 { x: 0.0, y: 0.0, z: -0.5 }, core.item.Stack { id: core.item.COAL, n: 1 }, 100)
+    run(mut g, 20)
+    assert near(g.drops[0].body.pos.y, 11.0, 0.01) && g.drops[0].body.pos.z > 15.0
+}
+
+priv fn is_full(g: Game, x: f64, z: f64) -> bool { collides(g.grid, Vec3 { x, y: 11.6, z }, 0.1, 0.2) }
+
+test "corners join" {
+    let g = arena()
+    // tall to -z, with one behind that is tall to -x
+    put_block(mut g, 14, 11, 14, UP + 2)
+    assert is_full(g, 14.25, 14.25) && is_full(g, 14.75, 14.25) && !is_full(g, 14.25, 14.75) && !is_full(g, 14.75, 14.75)
+    put_block(mut g, 14, 11, 13, UP)
+    assert is_full(g, 14.25, 14.25) && !is_full(g, 14.75, 14.25)
+    // the row goes on past the corner
+    put_block(mut g, 15, 11, 14, UP + 2)
+    assert is_full(g, 14.75, 14.25)
+    put_block(mut g, 15, 11, 14, core.block.AIR)
+    put_block(mut g, 14, 11, 13, core.block.AIR)
+    // in front
+    put_block(mut g, 14, 11, 15, UP)
+    assert is_full(g, 14.25, 14.25) && is_full(g, 14.75, 14.25) && is_full(g, 14.25, 14.75) && !is_full(g, 14.75, 14.75)
+    put_block(mut g, 13, 11, 14, UP + 2)
+    assert !is_full(g, 14.25, 14.75)
+    // other half, no corner
+    put_block(mut g, 13, 11, 14, core.block.AIR)
+    put_block(mut g, 14, 11, 15, UP + 4)
+    assert !is_full(g, 14.25, 14.75)
+}
+
+/// Click with an item once, on the column at 24, 21.
+priv fn click(mut g: Game, item: u8, pitch: f64) {
+    g.me.use_wait = 0
+    use_once(mut g, item, 5, pitch)
+}
+
+test "slabs go where they are aimed" {
+    let g = arena()
+    for y in 11..15i32 { put_block(mut g, 24, y, 21, core.block.STONE) }
+    // eye at 12.62, 2.5 from the wall at z 22
+    click(mut g, core.block.SLAB, 0.0)
+    assert half_at(g, 24, 12, 22) == HIGH && g.me.slots[0].n == 4
+    put_block(mut g, 24, 12, 22, core.block.AIR)
+    click(mut g, core.block.SLAB, -0.12)
+    assert half_at(g, 24, 12, 22) == LOW
+    put_block(mut g, 24, 12, 22, core.block.AIR)
+    // on the floor, and under a roof
+    click(mut g, core.block.SLAB, -0.8)
+    assert half_at(g, 24, 11, 22) == LOW
+    put_block(mut g, 24, 14, 23, core.block.STONE)
+    click(mut g, core.block.SLAB, 0.9)
+    assert half_at(g, 24, 13, 23) == HIGH
+    // a torch and a door need a flat top
+    assert !supported(g.grid, core.block.TORCH, 24, 12, 22)
+    put_block(mut g, 24, 11, 22, HIGH)
+    assert supported(g.grid, core.block.TORCH, 24, 12, 22)
+    put_block(mut g, 24, 11, 22, UP + 4)
+    assert supported(g.grid, core.block.TORCH, 24, 12, 22)
+}
+
+test "two slabs make a block" {
+    let g = arena()
+    click(mut g, core.block.SLAB, -0.8)
+    let z: i32 = 22
+    if half_at(g, 24, 11, z) != LOW { z = 23 }
+    assert half_at(g, 24, 11, z) == LOW
+    // another kind goes on top
+    click(mut g, core.block.SLAB + 1, -0.51)
+    assert half_at(g, 24, 11, z) == LOW
+    put_block(mut g, 24, 12, z, core.block.AIR)
+    click(mut g, core.block.SLAB, -0.51)
+    assert half_at(g, 24, 11, z) == LOW + 2 && core.block.is_solid(LOW + 2) && core.block.is_opaque(LOW + 2)
+    g.drops.clear()
+    g.pop_block(24, 11, z, 0)
+    assert g.drops.len() == 1 && g.drops[0].s == core.item.Stack { id: core.block.SLAB, n: 2 }
+    // not into somebody
+    g.drops.clear()
+    put_block(mut g, 24, 11, 24, LOW)
+    g.me.body.pos.y = 11.5
+    click(mut g, core.block.SLAB, -1.57)
+    assert half_at(g, 24, 11, 24) == LOW && g.me.slots[0].n == 5
+}
+
+test "stairs face the player" {
+    for (yaw, dir) in [(0.0f64, 2u8), (std.f64.PI, 3), (std.f64.PI / 2.0, 0), (-std.f64.PI / 2.0, 1)] {
+        let g = arena()
+        g.me.yaw = yaw
+        click(mut g, core.block.STAIR + 1, -0.7)
+        let n: u32 = 0
+        for z in 20..29i32 { for x in 20..29i32 { if half_at(g, x, 11, z) == UP + 8 + dir { n += 1 } } }
+        assert n == 1
+    }
+    let g = arena()
+    for y in 11..15i32 { put_block(mut g, 24, y, 21, core.block.STONE) }
+    click(mut g, core.block.STAIR, 0.0)
+    assert half_at(g, 24, 12, 22) == UP + 4 + 2
+}
+
+test "mobs climb stairs" {
+    let g = arena()
+    flight(mut g, 4)
+    for z in 10..18i32 { for x in 20..30i32 { for y in 11..15i32 { put_block(mut g, x, y, z, core.block.STONE) } } }
+    let p = g.paths.find(g.grid, Cell { x: 24, y: 11, z: 24 }, Cell { x: 24, y: 15, z: 16 }, false)
+    assert p.len > 0 && p.cells[p.len - 1] == Cell { x: 24, y: 15, z: 16 }
+    g.me.body.pos = Vec3 { x: 24.5, y: 15.0, z: 12.5 }
+    g.time = 18000
+    g.mobs.clear()
+    mob_at(mut g, ZOMBIE, 24.5, 26.5)
+    let top: f64 = 0.0
+    for _ in 0..300u32 {
+        g.mobs.truncate(1)
+        g.me.health = 20.0
+        g.tick()
+        if g.mobs.len() > 0 { top = std.f64.max(top, g.mobs[0].body.pos.y) }
+    }
+    assert top >= 15.0
+    // a floor of slabs, and a wall of high ones
+    let h = arena()
+    for x in 10..40i32 { put_block(mut h, x, 11, 20, LOW) }
+    assert h.paths.find(h.grid, Cell { x: 24, y: 11, z: 24 }, Cell { x: 24, y: 11, z: 16 }, false).len == 8
+    assert standable(h.grid, 24, 11, 20)
+    put_block(mut h, 24, 11, 20, HIGH)
+    assert !standable(h.grid, 24, 11, 20) && standable(h.grid, 24, 12, 20)
+}
+
+test "arrows and aim pass over slabs" {
+    let g = arena()
+    put_block(mut g, 24, 12, 20, LOW)
+    let d = Vec3 { x: 0.0, y: 0.0, z: -1.0 }
+    assert raycast(g.grid, Vec3 { x: 24.5, y: 12.6, z: 24.5 }, d, 6.0) is .None
+    let .Some(h) = raycast(g.grid, Vec3 { x: 24.5, y: 12.4, z: 24.5 }, d, 6.0) else { assert false; return }
+    assert h.y == 12 && h.face == 5 && near(h.dist, 3.5, 0.0001)
+    assert g.sees(Vec3 { x: 24.5, y: 11.0, z: 24.5 }, Vec3 { x: 24.5, y: 11.0, z: 14.5 })
+    put_block(mut g, 24, 12, 20, HIGH)
+    assert !g.sees(Vec3 { x: 24.5, y: 11.0, z: 24.5 }, Vec3 { x: 24.5, y: 11.0, z: 14.5 })
+}
+
+test "roofs of stairs keep light out" {
+    let g = arena()
+    // a ridge along x over a closed room
+    for x in 18..31i32 {
+        for z in 18..=26i32 {
+            let gable = x == 18 || x == 30
+            let k = 4 - (z - 22).abs()
+            if gable || k == 0 { for y in 11..=13 + k { put_block(mut g, x, y, z, core.block.STONE) } }
+            if k > 0 { put_block(mut g, x, 13 + k, z, if z < 22 { UP + 3 } else if z > 22 { UP + 2 } else { LOW }) }
+        }
+    }
+    for z in 20..=24i32 { assert g.grid.light_at(24, 11, z) == 0 }
+    put_block(mut g, 24, 17, 22, core.block.AIR)
+    assert g.grid.light_at(24, 11, 22) >> 4 == 15
+    put_block(mut g, 24, 17, 22, LOW)
+    assert g.grid.light_at(24, 11, 22) == 0
+}

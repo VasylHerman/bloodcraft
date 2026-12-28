@@ -125,12 +125,13 @@ test "light removal leaves no residue" (seed: u64) {
     let g = flat_world(10)
     let before = fingerprint(g.light)
     let r = core.Rng { s: seed.to_u32() + 77 }
+    let shapes: [u8; 4] = [core.block.SLABS, core.block.SLABS + 1, core.block.STAIRS + r.below(4).to_u8(), core.block.STAIRS + 4 + r.below(4).to_u8()]
     let xs: Vec<i32> = []
-    for i in 0..60u32 {
+    for i in 0..120u32 {
         let x = (r.below(30) + 9).to_i32()
         let y = (r.below(14) + 4).to_i32()
         let z = (r.below(30) + 9).to_i32()
-        let b = if i % 5 == 0 { core.block.TORCH } else if i % 7 == 0 { core.block.WATER } else if i % 3 == 0 { core.block.AIR } else { core.block.STONE }
+        let b = if i % 5 == 0 { core.block.TORCH } else if i % 7 == 0 { core.block.WATER } else if i % 3 == 0 { core.block.AIR } else if i % 2 == 0 { shapes[r.below(4).to_u64()] } else { core.block.STONE }
         let _ = g.set(x, y, z, b)
         xs.push(x)
         xs.push(y)

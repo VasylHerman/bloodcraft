@@ -55,6 +55,16 @@ pub const WHEAT: u8 = 130
 pub const RIPE: u8 = 137
 /// Fills unloaded chunks: solid and opaque, never meshed.
 pub const VOID: u8 = 255
+/// Only the items, plus the material; see `SLABS` and `STAIRS`.
+pub const SLAB: u8 = 147
+pub const STAIR: u8 = 150
+/// `SLABS + 3 * material + part`: low, high, both.
+pub const SLABS: u8 = 164
+/// `STAIRS + 8 * material + 4 * upside down + dir`: dir is the tall side, -x +x -z +z.
+pub const STAIRS: u8 = 176
+const STAIRS_END: u8 = 200
+/// What slabs and stairs are made of.
+pub const MATERIALS: [u8; 3] = [PLANKS, COBBLE, STONE]
 
 /// Flag bits in `FLAGS`.
 pub const OPAQUE: u8 = 1
@@ -65,6 +75,8 @@ pub const CROSS: u8 = 16
 pub const REPLACEABLE: u8 = 32
 /// Costs one sky light level even straight down.
 pub const FILTER: u8 = 64
+/// A slab or stairs: fills part of its cell.
+pub const HALF: u8 = 128
 
 priv fn flags_of(b: u64) -> u8 {
     if b == 0 { return REPLACEABLE }
@@ -76,6 +88,7 @@ priv fn flags_of(b: u64) -> u8 {
     if b == TALL_GRASS.to_u64() { return CUTOUT | CROSS | REPLACEABLE }
     if b == SAPLING.to_u64() || b == FLOWER_RED.to_u64() || b == FLOWER_YELLOW.to_u64() { return CUTOUT | CROSS }
     if b >= WHEAT.to_u64() && b <= RIPE.to_u64() { return CUTOUT | CROSS }
+    if (b >= SLABS.to_u64() && b < SLABS.to_u64() + 9 && (b - SLABS.to_u64()) % 3 != 2) || (b >= STAIRS.to_u64() && b < STAIRS_END.to_u64()) { return CUTOUT | HALF }
     OPAQUE | SOLID
 }
 
@@ -98,13 +111,66 @@ pub fn is_water(b: u8) -> bool { flags(b) & FLUID != 0 }
 @inline(always)
 pub fn is_replaceable(b: u8) -> bool { flags(b) & REPLACEABLE != 0 }
 
+@inline(always)
+pub fn is_half(b: u8) -> bool { flags(b) & HALF != 0 }
+pub fn is_stair(b: u8) -> bool { b >= STAIRS && b < STAIRS_END }
+pub fn is_double(b: u8) -> bool { b >= SLABS && b < SLABS + 9 && (b - SLABS) % 3 == 2 }
+/// A slab or stairs with the flat side down.
+pub fn is_low(b: u8) -> bool { is_half(b) && (if is_stair(b) { b & 4 == 0 } else { (b - SLABS) % 3 == 0 }) }
+/// The full block a slab or stairs is made of; others are themselves.
+pub fn base(b: u8) -> u8 { if is_stair(b) { MATERIALS[((b - STAIRS) / 8).to_u64()] } else if is_half(b) || is_double(b) { MATERIALS[((b - SLABS) / 3).to_u64()] } else { b } }
+/// Whether things can stand on it.
+pub fn holds(b: u8) -> bool { is_solid(b) || (is_half(b) && !is_low(b)) }
+/// Whether a slab or stairs fills its side `d`, 0..=5 as -x +x -y +y -z +z, and so stops light.
+pub fn is_shut_side(b: u8, d: u32) -> bool {
+    if !is_half(b) { return false }
+    if d == 2 || d == 3 { return is_low(b) == (d == 2) }
+    is_stair(b) && (b & 3).to_u32() == (if d < 2 { d } else { d - 2 })
+}
+
+/// Boxes of a slab or stairs as low and high corners in sixteenths, and how many. `near`: the block at a side 0..=3.
+pub fn parts(b: u8, near: u8 -> u8) -> (u64, [[u32; 6]; 3]) {
+    let (y0, y1): (u32, u32) = if is_low(b) { (0, 8) } else { (8, 16) }
+    let out: [[u32; 6]; 3] = [[0, y0, 0, 16, y1, 16]; 3]
+    if !is_stair(b) { return (1, out) }
+    let dir = b & 3
+    out[1] = towards(dir, [0, 8 - y0, 0, 16, 24 - y1, 16])
+    // corners join stairs of the same half
+    let behind = near(dir)
+    if is_turned(b, behind) && !is_same(b, near((behind & 3) ^ 1)) {
+        out[1] = towards(behind & 3, out[1])
+        return (2, out)
+    }
+    let front = near(dir ^ 1)
+    if is_turned(b, front) && !is_same(b, near(front & 3)) {
+        out[2] = towards(front & 3, towards(dir ^ 1, [0, 8 - y0, 0, 16, 24 - y1, 16]))
+        return (3, out)
+    }
+    (2, out)
+}
+
+priv fn is_turned(b: u8, c: u8) -> bool { is_stair(c) && c & 4 == b & 4 && (c & 3) / 2 != (b & 3) / 2 }
+priv fn is_same(b: u8, c: u8) -> bool { is_stair(c) && c & 7 == b & 7 }
+
+/// The half of a box on one side.
+priv fn towards(dir: u8, v: [u32; 6]) -> [u32; 6] {
+    let o = v
+    match dir {
+        0 => o[3] = 8,
+        1 => o[0] = 8,
+        2 => o[5] = 8,
+        _ => o[2] = 8,
+    }
+    o
+}
+
 pub fn is_bed(b: u8) -> bool { b >= BED && b < BED + 8 }
 pub fn is_ladder(b: u8) -> bool { b >= LADDER && b < LADDER + 4 }
 pub fn is_wall_torch(b: u8) -> bool { b >= WALL_TORCH && b < WALL_TORCH + 4 }
 @inline(always)
 pub fn is_door(b: u8) -> bool { (b >= DOOR && b < DOOR + 8) || (b >= RIGHT_DOOR && b < RIGHT_DOOR + 8) }
 /// Whether chunks may hold this id.
-pub fn exists(b: u8) -> bool { (b < COUNT && b != GATE) || is_gate(b) || is_door(b) || is_farmland(b) || is_wheat(b) }
+pub fn exists(b: u8) -> bool { (b < COUNT && b != GATE) || is_gate(b) || is_door(b) || is_farmland(b) || is_wheat(b) || is_half(b) || is_double(b) }
 pub fn is_farmland(b: u8) -> bool { b == FARMLAND || b == FARMLAND + 1 }
 pub fn is_wheat(b: u8) -> bool { b >= WHEAT && b <= RIPE }
 pub fn is_gate(b: u8) -> bool { b >= GATES && b < GATES + 4 }
@@ -115,7 +181,7 @@ pub fn gate_axis(b: u8) -> u8 { (b - GATES) / 2 }
 pub fn is_barrier(b: u8) -> bool { b == FENCE || (is_gate(b) && b & 1 == 0) }
 /// Stops bodies with less than a full cell.
 @inline(always)
-pub fn is_thin(b: u8) -> bool { is_door(b) || is_barrier(b) }
+pub fn is_thin(b: u8) -> bool { is_door(b) || is_barrier(b) || is_half(b) }
 /// Whether a fence reaches out to `b` beside it along an axis.
 pub fn joins(b: u8, axis: u8) -> bool { b == FENCE || (is_gate(b) && gate_axis(b) == axis) || (is_solid(b) && b != LEAVES && b != CACTUS) }
 pub fn door_base(b: u8) -> u8 { if b >= RIGHT_DOOR { RIGHT_DOOR } else { DOOR } }
@@ -137,7 +203,7 @@ pub fn door_edge(b: u8) -> u8 {
 }
 /// Drawn as its own shape, not a cube.
 @inline(always)
-pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < WOOL) || is_ladder(b) || is_door(b) || b == FENCE || b == GATE || is_gate(b) }
+pub fn is_model(b: u8) -> bool { b == TORCH || (b >= BED && b < WOOL) || is_ladder(b) || is_door(b) || b == FENCE || b == GATE || is_gate(b) || is_half(b) }
 
 pub fn emission(b: u8) -> u32 {
     if b == TORCH || is_wall_torch(b) { 14 } else if b == FURNACE_LIT { 13 } else { 0 }
@@ -158,6 +224,7 @@ pub fn texture(b: u8, face: u32) -> u32 {
     if b == GATE || is_gate(b) { return 152 }
     if is_wheat(b) { return 118 + (b - WHEAT).to_u32() }
     if is_farmland(b) { return if top { 116 + (b - FARMLAND).to_u32() } else { 3 } }
+    if is_half(b) || is_double(b) { return texture(base(b), face) }
     match b {
         1 => 0,
         2 => if top { 1 } else if bottom { 3 } else { 2 },
@@ -211,6 +278,7 @@ pub fn mining(b: u8) -> Mining {
     if is_ladder(b) { return Mining { hardness: 0.4, tool: AXE, level: 0 } }
     if is_wheat(b) { return Mining { hardness: 0.0, tool: NO_TOOL, level: 0 } }
     if is_farmland(b) { return Mining { hardness: 0.6, tool: SHOVEL, level: 0 } }
+    if is_half(b) || is_double(b) { return mining(base(b)) }
     match b {
         1 => Mining { hardness: 1.5, tool: PICKAXE, level: 1 },
         2 | 32 => Mining { hardness: 0.6, tool: SHOVEL, level: 0 },

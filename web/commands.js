@@ -4,7 +4,7 @@ import { nameOf } from './names.js'
 const TIME = 1, ADD_TIME = 2, GIVE = 3, TP = 4, KILL = 5, KILL_MOBS = 6, SUMMON = 7, CLEAR = 8, HEAL = 9, ALL_NIGHT = 255
 const plain = (s) => s.toLowerCase().replace(/^minecraft:/, '').replaceAll(' ', '_')
 const ITEMS = new Map(Array.from({ length: 256 }, (_, id) => [plain(nameOf(id)), id]).filter(([n]) => n))
-for (const [other, ours] of Object.entries({ oak_log: 'log', oak_planks: 'planks', oak_door: 'door', oak_leaves: 'leaves', oak_sapling: 'sapling', oak_fence: 'fence', oak_fence_gate: 'fence_gate', white_wool: 'wool', white_bed: 'bed', porkchop: 'raw_pork', cooked_porkchop: 'cooked_pork', mutton: 'raw_mutton', chicken: 'raw_chicken', rotten_flesh: 'rotten_meat' })) if (ITEMS.has(ours)) ITEMS.set(other, ITEMS.get(ours))
+for (const [other, ours] of Object.entries({ oak_log: 'log', oak_planks: 'planks', oak_door: 'door', oak_leaves: 'leaves', oak_sapling: 'sapling', oak_fence: 'fence', oak_slab: 'wooden_slab', oak_stairs: 'wooden_stairs', oak_fence_gate: 'fence_gate', white_wool: 'wool', white_bed: 'bed', porkchop: 'raw_pork', cooked_porkchop: 'cooked_pork', mutton: 'raw_mutton', chicken: 'raw_chicken', rotten_flesh: 'rotten_meat' })) if (ITEMS.has(ours)) ITEMS.set(other, ITEMS.get(ours))
 const MOBS = new Map(Object.entries({ pig: 0, zombie: 1, sheep: 2, skeleton: 4, spider: 5, chicken: 6 }))
 const TIMES = new Map(Object.entries({ day: 1000, noon: 6000, night: 13000, midnight: 18000 }))
 const USAGE = {

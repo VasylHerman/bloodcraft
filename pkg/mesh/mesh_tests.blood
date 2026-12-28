@@ -106,10 +106,10 @@ test "meshing does not allocate" {
 }
 
 test "tiles for real blocks and items are not blank" {
-    let px = Vec.filled<u32>(39424, 0)
+    let px = Vec.filled<u32>(40960, 0)
     mesh.art.paint(mut px)
-    for id in 1..112u32 {
-        if (id >= core.block.COUNT.to_u32() && id < 64) || (id > 76 && id < 80) { continue }
+    for id in 1..153u32 {
+        if !core.item.exists(id.to_u8()) || (id >= core.block.COUNT.to_u32() && id < 64) || (id > 76 && id < 80) { continue }
         let t = mesh.art.icon(id.to_u8()).to_u64()
         let lit: u64 = 0
         for i in 0..256u64 { if px[t * 256 + i] >> 24 != 0 { lit += 1 } }
@@ -124,4 +124,25 @@ test "a section full of fences fits" {
     let water = Vec.filled<u32>(MAX_FLUID_QUADS * QUAD, 0)
     let n = section(blocks, light, mut solid, mut water)
     assert n.cutout.to_u64() == MAX_QUADS && n.opaque == 0
+}
+
+test "slabs and stairs draw only what shows" {
+    let b = Vec.filled<u8>(PAD_CELLS, 0)
+    b[pad_at(5, 5, 5)] = core.block.SLABS
+    assert build(b).n == Counts { cutout: 6 }
+    b[pad_at(5, 4, 5)] = core.block.STONE
+    b[pad_at(6, 5, 5)] = core.block.SLABS
+    let o = build(b)
+    // 5 and 5 sides less the two where they meet, and the hidden bottom of one
+    assert o.n.cutout == 5 + 4 && o.n.opaque == 6
+    b = Vec.filled<u8>(PAD_CELLS, 0)
+    for k in 0..8u8 {
+        b[pad_at(5, 5, 5)] = core.block.STAIRS + k
+        assert build(b).n == Counts { cutout: 11 }
+    }
+    b[pad_at(5, 5, 5)] = core.block.STAIRS + 2
+    b[pad_at(5, 5, 6)] = core.block.STAIRS
+    assert build(b).n == Counts { cutout: 27 }
+    let n = build(Vec.filled<u8>(PAD_CELLS, core.block.STAIRS)).n
+    assert n.cutout.to_u64() <= MAX_QUADS
 }

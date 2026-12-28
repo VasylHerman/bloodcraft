@@ -2,7 +2,7 @@
 namespace sim
 
 pub fn Game.place_door(mut g: Game, x: i32, y: i32, z: i32) -> bool {
-    if y + 1 >= world.H || !core.block.is_replaceable(g.grid.get(x, y + 1, z)) || !core.block.is_solid(g.grid.get(x, y - 1, z)) { return false }
+    if y + 1 >= world.H || !core.block.is_replaceable(g.grid.get(x, y + 1, z)) || !core.block.holds(g.grid.get(x, y - 1, z)) { return false }
     let d = facing(g.me.yaw, 0.0)
     // the edge towards the player
     let side: u8 = if d.x.abs() > d.z.abs() { if d.x < 0.0 { 1 } else { 0 } } else if d.z < 0.0 { 3 } else { 2 }

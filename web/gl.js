@@ -66,7 +66,7 @@ void main() {
   o = vec4(c, 1.0);
 }`
 const LINE_VS = `${FRAME}
-layout(location=0) in vec3 a_p; uniform vec3 u_origin; void main() { gl_Position = u_vp * vec4(u_origin + a_p, 1.0); }`
+layout(location=0) in vec3 a_p; uniform vec3 u_origin; uniform float u_tall; void main() { gl_Position = u_vp * vec4(u_origin + a_p * vec3(1.0, u_tall, 1.0), 1.0); }`
 const LINE_FS = `${FRAME}
 out vec4 o; void main() { o = vec4(0.0, 0.0, 0.0, 0.55); }`
 
@@ -207,7 +207,7 @@ export function createRenderer(canvas, tiles, tileCount) {
     }
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
     if (v.target) {
-      common(line); gl.uniform3f(line.u.u_origin, v.target[0] - v.eye[0], v.target[1] - v.eye[1], v.target[2] - v.eye[2])
+      common(line); gl.uniform1f(line.u.u_tall, v.target[3] > 1 ? 0.5 : 1); gl.uniform3f(line.u.u_origin, v.target[0] - v.eye[0], v.target[1] - v.eye[1] + (v.target[3] === 3 ? 0.5 : 0), v.target[2] - v.eye[2])
       gl.bindVertexArray(lineVao); gl.drawArrays(gl.LINES, 0, 24)
     }
     gl.disable(gl.CULL_FACE); common(section); gl.uniform1i(section.u.u_cut, 0); gl.uniform1i(section.u.u_water, 1)

@@ -15,6 +15,8 @@ pub struct Body {
     /// Stopped by a wall this tick.
     pub blocked: bool = false
     pub in_water: bool = false
+    /// How high it walks up without a jump.
+    pub step: f64 = 0.6
 }
 
 /// Low and high corners.
@@ -50,19 +52,34 @@ pub fn door_box(b: u8, x: i32, y: i32, z: i32) -> Box {
     o
 }
 
-/// The parts of a cell filled by a door, ladder, fence or gate, and how many. `tall`: as bodies meet them.
-priv fn shapes(g: world.Grid, b: u8, x: i32, y: i32, z: i32, tall: bool) -> (u64, [Box; 2]) {
-    if core.block.is_door(b) || core.block.is_ladder(b) { return (1, [door_box(b, x, y, z); 2]) }
+/// The parts of a cell filled by something thinner than a block, and how many. `tall`: as bodies meet them.
+pub fn shapes(g: world.Grid, b: u8, x: i32, y: i32, z: i32, tall: bool) -> (u64, [Box; 3]) {
+    if core.block.is_half(b) {
+        let (n, v) = core.block.parts(b, { d => {
+            let (dx, dz) = DIRS[d.to_u64()]
+            g.get(x + dx, y, z + dz)
+        } })
+        let out = [door_box(b, x, y, z); 3]
+        let o: [f64; 3] = [x.to_f64(), y.to_f64(), z.to_f64()]
+        for i in 0..n {
+            for k in 0..3u64 {
+                out[i].lo[k] = o[k] + v[i][k].to_f64() / 16.0
+                out[i].hi[k] = o[k] + v[i][k + 3].to_f64() / 16.0
+            }
+        }
+        return (n, out)
+    }
+    if core.block.is_door(b) || core.block.is_ladder(b) { return (1, [door_box(b, x, y, z); 3]) }
     let top = y.to_f64() + (if tall { 1.5 } else { 1.0 })
     let (fx, fz) = (x.to_f64(), z.to_f64())
     let wide = Box { lo: [fx, y.to_f64(), fz + 0.375], hi: [fx + 1.0, top, fz + 0.625] }
     let deep = Box { lo: [fx + 0.375, y.to_f64(), fz], hi: [fx + 0.625, top, fz + 1.0] }
-    if core.block.is_gate(b) { return (1, [if core.block.gate_axis(b) == 0 { wide } else { deep }; 2]) }
+    if core.block.is_gate(b) { return (1, [if core.block.gate_axis(b) == 0 { wide } else { deep }; 3]) }
     if !core.block.joins(g.get(x - 1, y, z), 0) { wide.lo[0] = fx + 0.375 }
     if !core.block.joins(g.get(x + 1, y, z), 0) { wide.hi[0] = fx + 0.625 }
     if !core.block.joins(g.get(x, y, z - 1), 1) { deep.lo[2] = fz + 0.375 }
     if !core.block.joins(g.get(x, y, z + 1), 1) { deep.hi[2] = fz + 0.625 }
-    (2, [wide, deep])
+    (2, [wide, deep, deep])
 }
 
 priv fn meets(a: Box, b: Box, axis: u64) -> bool { a.lo[axis] < b.hi[axis] - EPS && a.hi[axis] > b.lo[axis] + EPS }
@@ -149,7 +166,41 @@ priv fn sweep(lo: f64, hi: f64, d: f64, hit: i32 -> bool) -> f64 {
     d
 }
 
-/// Move by `vel` with collisions: vertical first, then the longer horizontal axis.
+/// How far a body at `p` can move by `d` straight up or down.
+priv fn rise(g: world.Grid, p: Vec3, w: f64, t: f64, d: f64) -> f64 {
+    let x0 = cell_of(p.x - w + EPS)
+    let x1 = cell_of(p.x + w - EPS)
+    let z0 = cell_of(p.z - w + EPS)
+    let z1 = cell_of(p.z + w - EPS)
+    clip(g, body_box(p, w, t), 1, sweep(p.y, p.y + t, d, { c => solid_in(g, x0, x1, c, c, z0, z1) }))
+}
+
+/// How far a body at `p` can move sideways: the longer axis first.
+priv fn slide(g: world.Grid, from: Vec3, w: f64, t: f64, want: Vec3) -> (f64, f64) {
+    let p = from
+    let y0 = cell_of(p.y + EPS)
+    let y1 = cell_of(p.y + t - EPS)
+    let dx: f64 = 0.0
+    let dz: f64 = 0.0
+    for k in 0..2u32 {
+        if (k == 0) == (want.x.abs() >= want.z.abs()) {
+            let a = cell_of(p.z - w + EPS)
+            let e = cell_of(p.z + w - EPS)
+            dx = sweep(p.x - w, p.x + w, want.x, { c => solid_in(g, c, c, y0, y1, a, e) })
+            dx = clip(g, body_box(p, w, t), 0, dx)
+            p.x += dx
+        } else {
+            let a = cell_of(p.x - w + EPS)
+            let e = cell_of(p.x + w - EPS)
+            dz = sweep(p.z - w, p.z + w, want.z, { c => solid_in(g, a, e, y0, y1, c, c) })
+            dz = clip(g, body_box(p, w, t), 2, dz)
+            p.z += dz
+        }
+    }
+    (dx, dz)
+}
+
+/// Move by `vel` with collisions: vertical first, then sideways, over a low step if that gets further.
 pub fn Body.advance(mut b: Body, g: world.Grid) {
     let p = b.pos
     let w = b.half
@@ -159,34 +210,24 @@ pub fn Body.advance(mut b: Body, g: world.Grid) {
         b.vel.z += c.z
     }
     let want = b.vel
-    let x0 = cell_of(p.x - w + EPS)
-    let x1 = cell_of(p.x + w - EPS)
-    let z0 = cell_of(p.z - w + EPS)
-    let z1 = cell_of(p.z + w - EPS)
-    let dy = sweep(p.y, p.y + b.height, want.y, { c => solid_in(g, x0, x1, c, c, z0, z1) })
-    dy = clip(g, body_box(p, w, b.height), 1, dy)
+    let dy = rise(g, p, w, b.height, want.y)
     p.y += dy
-    let y0 = cell_of(p.y + EPS)
-    let y1 = cell_of(p.y + b.height - EPS)
-    let dx: f64 = 0.0
-    let dz: f64 = 0.0
-    for k in 0..2u32 {
-        if (k == 0) == (want.x.abs() >= want.z.abs()) {
-            let a = cell_of(p.z - w + EPS)
-            let e = cell_of(p.z + w - EPS)
-            dx = sweep(p.x - w, p.x + w, want.x, { c => solid_in(g, c, c, y0, y1, a, e) })
-            dx = clip(g, body_box(p, w, b.height), 0, dx)
-            p.x += dx
-        } else {
-            let a = cell_of(p.x - w + EPS)
-            let e = cell_of(p.x + w - EPS)
-            dz = sweep(p.z - w, p.z + w, want.z, { c => solid_in(g, a, e, y0, y1, c, c) })
-            dz = clip(g, body_box(p, w, b.height), 2, dz)
-            p.z += dz
+    let (dx, dz) = slide(g, p, w, b.height, want)
+    let stood = b.on_ground
+    b.on_ground = want.y < 0.0 && dy != want.y
+    if stood && b.on_ground && b.step > 0.0 && (dx != want.x || dz != want.z) {
+        let up = rise(g, p, w, b.height, b.step)
+        let (ux, uz) = slide(g, Vec3 { x: p.x, y: p.y + up, z: p.z }, w, b.height, want)
+        if up > 0.0 && ux * ux + uz * uz > dx * dx + dz * dz + EPS {
+            dx = ux
+            dz = uz
+            p.y += up
+            p.y += rise(g, Vec3 { x: p.x + dx, y: p.y, z: p.z + dz }, w, b.height, -up)
         }
     }
+    p.x += dx
+    p.z += dz
     b.pos = p
-    b.on_ground = want.y < 0.0 && dy != want.y
     b.blocked = dx != want.x || dz != want.z
     if dx != want.x { b.vel.x = 0.0 }
     if dy != want.y { b.vel.y = 0.0 }

@@ -223,10 +223,12 @@ priv fn Grid.spread(mut g: Grid, sky: bool) {
         head += 1
         let l = g.level(i, sky)
         if l < 2 { continue }
+        let from = core.block.flags(g.blocks[i.to_u64()])
         for d in 0..6u32 {
             let n = g.step(i, d)
             let f = core.block.flags(g.blocks[n.to_u64()])
             if f & core.block.OPAQUE != 0 { continue }
+            if (from | f) & core.block.HALF != 0 && (core.block.is_shut_side(g.blocks[i.to_u64()], d) || core.block.is_shut_side(g.blocks[n.to_u64()], d ^ 1)) { continue }
             let to = if sky && d == 2 && l == 15 && f & core.block.FILTER == 0 { l } else { l - 1 }
             if g.level(n, sky) < to {
                 g.set_level(n, sky, to)
@@ -281,7 +283,7 @@ pub fn Grid.set(mut g: Grid, x: i32, y: i32, z: i32, b: u8) -> bool {
     if g.logging { g.log.push(Edit { x, y, z, b }) }
     g.mark(i)
     let mask = core.block.OPAQUE | core.block.FILTER
-    let same = core.block.flags(old) & mask == core.block.flags(b) & mask
+    let same = core.block.flags(old) & mask == core.block.flags(b) & mask && !core.block.is_half(old) && !core.block.is_half(b)
     let c = i.to_u32()
     if !same || core.block.emission(old) != core.block.emission(b) {
         g.unspread(c, false)
@@ -290,7 +292,7 @@ pub fn Grid.set(mut g: Grid, x: i32, y: i32, z: i32, b: u8) -> bool {
     }
     if !same {
         g.unspread(c, true)
-        if y == H - 1 && !core.block.is_opaque(b) { g.set_level(c, true, if core.block.flags(b) & core.block.FILTER != 0 { 14 } else { 15 }) }
+        if y == H - 1 && !core.block.is_opaque(b) && !core.block.is_shut_side(b, 3) { g.set_level(c, true, if core.block.flags(b) & core.block.FILTER != 0 { 14 } else { 15 }) }
         g.relight(c, true)
     }
     true
@@ -326,8 +328,9 @@ pub fn Grid.insert(mut g: Grid, cx: i32, cz: i32, cells: [u8]) requires cells.le
                 let b = g.blocks[(base + y).to_u64()]
                 let f = core.block.flags(b)
                 if b != core.block.AIR && y > top { top = y }
-                if f & core.block.OPAQUE != 0 { l = 0 } else if l > 0 && (l < 15 || f & core.block.FILTER != 0) { l -= 1 }
+                if f & core.block.OPAQUE != 0 || core.block.is_shut_side(b, 3) { l = 0 } else if l > 0 && (l < 15 || f & core.block.FILTER != 0) { l -= 1 }
                 g.light[(base + y).to_u64()] = (l << 4).to_u8()
+                if core.block.is_shut_side(b, 2) { l = 0 }
             }
         }
     }

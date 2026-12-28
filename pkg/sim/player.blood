@@ -21,7 +21,7 @@ pub fn Game.tick_player(mut g: Game) {
 const SLIDE: f64 = 0.15
 priv fn climbs(g: world.Grid, p: Vec3) -> bool { core.block.is_ladder(g.get(cell_of(p.x), cell_of(p.y), cell_of(p.z))) }
 
-/// Whether a step along `d` is stopped by something one block high with room above.
+/// Whether a step along `d` is stopped by something one block high with room above, too high to walk up.
 priv fn ledge(g: world.Grid, p: Vec3, d: Vec3) -> bool {
     let up = Vec3 { x: p.x, y: p.y + 1.0, z: p.z }
     if collides(g, up, HALF, TALL) { return false }
@@ -30,7 +30,14 @@ priv fn ledge(g: world.Grid, p: Vec3, d: Vec3) -> bool {
         let z = if k == 0 { 0.0 } else { d.z }
         // too slanted: slides along
         if x.abs() + z.abs() < 0.2 { continue }
-        if collides(g, Vec3 { x: p.x + x, y: p.y, z: p.z + z }, HALF, TALL) && !collides(g, Vec3 { x: p.x + x, y: up.y, z: p.z + z }, HALF, TALL) { return true }
+        for r in [0.5f64, 1.0] {
+            let to = Vec3 { x: p.x + x * r, y: p.y, z: p.z + z * r }
+            if !collides(g, to, HALF, TALL) { continue }
+            to.y = p.y + 0.6
+            if !collides(g, to, HALF, TALL) { return false }
+            to.y = p.y + 1.0
+            if !collides(g, to, HALF, TALL) { return true }
+        }
     }
     false
 }
@@ -276,6 +283,8 @@ pub fn yields(b: u8, roll: u32) -> u8 {
     if core.block.is_door(b) { return core.block.DOOR }
     if core.block.is_ladder(b) { return core.block.LADDER }
     if core.block.is_gate(b) { return core.block.GATE }
+    if core.block.is_stair(b) { return core.block.STAIR + (b - core.block.STAIRS) / 8 }
+    if core.block.is_half(b) || core.block.is_double(b) { return core.block.SLAB + (b - core.block.SLABS) / 3 }
     if core.block.is_wheat(b) && b != core.block.RIPE { return core.item.SEEDS }
     match b {
         1 => core.block.COBBLE,
@@ -316,7 +325,7 @@ pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
     if core.block.is_door(b) { g.remove_door_half(x, y, z) }
     if !harvests(b, item) { return }
     let id = yields(b, g.rng.next())
-    if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: 1 }) }
+    if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: if core.block.is_double(b) { 2 } else { 1 } }) }
     if b == core.block.RIPE {
         let n: u8 = 1
         for _ in 0..3u32 { if g.rng.below(7) < 4 { n += 1 } }
@@ -485,7 +494,7 @@ priv fn Game.use_item(mut g: Game) {
             g.me.eating = 0
             return
         }
-        if s.n > 0 && (s.id < 64 || s.id == core.item.SEEDS) {
+        if s.n > 0 && core.item.is_placed(s.id) {
             if g.place(h, b, s.id) {
                 s.n -= 1
                 g.me.slots[g.me.selected] = if s.n == 0 { core.item.Stack {} } else { s }
@@ -574,7 +583,45 @@ priv fn beside_hit(h: Hit, over: u8) -> Cell {
     c
 }
 
+/// A slab or stairs, by where the click falls.
+priv fn Game.place_shape(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
+    let c = beside_hit(h, over)
+    let e = g.eye().y + facing(g.me.yaw, g.me.pitch).y * h.dist
+    let high = h.face == 2 || (h.face != 3 && e - e.floor() > 0.5)
+    let id: u8 = 0
+    if item >= core.block.STAIR {
+        let d = facing(g.me.yaw, 0.0)
+        let dir: u8 = if d.x.abs() > d.z.abs() { if d.x < 0.0 { 0 } else { 1 } } else if d.z < 0.0 { 2 } else { 3 }
+        id = core.block.STAIRS + (item - core.block.STAIR) * 8 + (if high { 4 } else { 0 }) + dir
+    } else {
+        let low = core.block.SLABS + (item - core.block.SLAB) * 3
+        // onto its open side
+        if over == low + (if h.face == 3 { 0 } else { 1 }) && (h.face == 2 || h.face == 3) { c = Cell { x: h.x, y: h.y, z: h.z } }
+        let there = if c.y < 0 || c.y >= world.H { core.block.VOID } else { g.grid.get(c.x, c.y, c.z) }
+        if there == low || there == low + 1 { return g.put_shape(c, low + 2, there == low) }
+        id = low + (if high { 1 } else { 0 })
+    }
+    if c.y < 0 || c.y >= world.H || !core.block.is_replaceable(g.grid.get(c.x, c.y, c.z)) { return false }
+    g.put_shape(c, id, high)
+}
+
+/// Put it down unless somebody is in the way. `high`: which half of a slab is new.
+priv fn Game.put_shape(mut g: Game, c: Cell, id: u8, high: bool) -> bool {
+    let at = Vec3 { x: c.x.to_f64() + 0.5, y: c.y.to_f64(), z: c.z.to_f64() + 0.5 }
+    let tall: f64 = 0.9999
+    if !core.block.is_stair(id) {
+        tall = 0.4999
+        if high { at.y += 0.5 }
+    }
+    if g.on_player(at, 0.4999, tall) { return false }
+    for m in g.mobs { if overlap(at, 0.4999, tall, m.body.pos, m.body.half, m.body.height) { return false } }
+    if !g.set_block(c.x, c.y, c.z, id) { return false }
+    g.sound(SND_PLACE, material(id), g.me.body.pos)
+    true
+}
+
 priv fn Game.place(mut g: Game, h: Hit, over: u8, item: u8) -> bool {
+    if core.item.is_shape(item) { return g.place_shape(h, over, item) }
     let Cell { x, y, z } = beside_hit(h, over)
     let id = if item == core.item.SEEDS { core.block.WHEAT } else { item }
     if y < 0 || y >= world.H || !core.block.is_replaceable(g.grid.get(x, y, z)) { return false }

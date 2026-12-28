@@ -42,7 +42,11 @@ pub const EGG: u8 = 146
 @derive(Copy, Eq, Show)
 pub struct Stack { pub id: u8 = 0, pub n: u8 = 0, pub dmg: u16 = 0 }
 
-pub fn exists(id: u8) -> bool { (id > 0 && id < core.block.COUNT) || (id >= 64 && id <= LAST) || id == ARROW || (id >= STRING && id <= COOKED_CHICKEN) || id == EGG || wears(id) }
+pub fn exists(id: u8) -> bool { (id > 0 && id < core.block.COUNT) || (id >= 64 && id <= LAST) || id == ARROW || (id >= STRING && id <= COOKED_CHICKEN) || id == EGG || is_shape(id) || wears(id) }
+/// A slab or stairs.
+pub fn is_shape(id: u8) -> bool { id >= core.block.SLAB && id < core.block.SLAB + 6 }
+/// Whether a click puts it down as a block.
+pub fn is_placed(id: u8) -> bool { id < 64 || id == SEEDS || is_shape(id) }
 pub fn is_hoe(id: u8) -> bool { id >= HOE && id < HOE_END }
 pub fn is_tool(id: u8) -> bool { (id >= TOOL && id < TOOL_END) || is_hoe(id) }
 /// The tool of a tier and class.
@@ -116,7 +120,8 @@ pub fn smelt(id: u8) -> u8 {
 /// Burn time in ticks, or 0.
 pub fn fuel(id: u8) -> u32 {
     if id == COAL { return 1600 }
-    if id == core.block.LOG || id == core.block.PLANKS || id == core.block.TABLE || id == core.block.CHEST || id == core.block.FENCE || id == core.block.GATE { return 300 }
+    if id == core.block.LOG || id == core.block.PLANKS || id == core.block.TABLE || id == core.block.CHEST || id == core.block.FENCE || id == core.block.GATE || id == core.block.STAIR { return 300 }
+    if id == core.block.SLAB { return 150 }
     if id == STICK || id == core.block.SAPLING || id == core.block.WOOL { return 100 }
     if is_tool(id) && tool_tier(id) == 0 { return 200 }
     0

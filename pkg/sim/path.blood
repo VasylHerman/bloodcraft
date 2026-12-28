@@ -68,6 +68,8 @@ priv fn clear(g: world.Grid, x: i32, y: i32, z: i32) -> bool { open(g, x, y, z, 
 /// Free to walk through; `doors` counts shut doors as free.
 priv fn open(g: world.Grid, x: i32, y: i32, z: i32, doors: bool) -> bool {
     let b = g.get(x, y, z)
+    // half as high as they are
+    if core.block.is_half(b) { return core.block.is_low(b) && !core.block.is_solid(g.get(x, y + 2, z)) }
     !core.block.is_solid(b) && !core.block.is_barrier(b) && (doors || !core.block.is_shut(b))
 }
 
@@ -76,7 +78,7 @@ pub fn standable(g: world.Grid, x: i32, y: i32, z: i32) -> bool { stands(g, x, y
 
 priv fn stands(g: world.Grid, x: i32, y: i32, z: i32, doors: bool) -> bool {
     let under = g.get(x, y - 1, z)
-    (core.block.is_solid(under) || core.block.is_water(under)) && under != core.block.CACTUS && open(g, x, y, z, doors) && open(g, x, y + 1, z, doors)
+    (core.block.holds(under) || core.block.is_water(under) || core.block.is_low(g.get(x, y, z))) && under != core.block.CACTUS && open(g, x, y, z, doors) && open(g, x, y + 1, z, doors)
 }
 
 /// Path from `a` towards `b`; ends at the closest cell found if `b` cannot be reached. `doors` allows
@@ -109,7 +111,8 @@ pub fn Pathfinder.find(mut p: Pathfinder, g: world.Grid, a: Cell, b: Cell, doors
             let z = c.z + dz
             let y = c.y
             let extra: u32 = 0
-            if !open(g, x, y, z, doors) {
+            let flight = core.block.is_low(g.get(c.x, c.y, c.z)) && core.block.is_low(g.get(x, y + 1, z))
+            if flight || !open(g, x, y, z, doors) {
                 y += 1
                 extra = 1
                 if !clear(g, c.x, c.y + 2, c.z) { continue }

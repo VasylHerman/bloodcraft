@@ -48,6 +48,12 @@ const G: u8 = core.item.WHEAT
 
 const T: u8 = core.item.STRING
 
+/// Slabs, then stairs, with 1 for the material.
+const SHAPES: [Recipe; 2] = [
+    Recipe { w: 3, h: 1, cells: [1, 1, 1, 0, 0, 0, 0, 0, 0], out: core.block.SLAB, n: 6 },
+    Recipe { w: 3, h: 3, cells: [1, 0, 0, 1, 1, 0, 1, 1, 1], out: core.block.STAIR, n: 4 },
+]
+
 const RECIPES: [Recipe; 17] = [
     Recipe { w: 3, h: 2, cells: [P, S, P, P, S, P, 0, 0, 0], out: core.block.FENCE, n: 3 },
     Recipe { w: 3, h: 2, cells: [S, P, S, S, P, S, 0, 0, 0], out: core.block.GATE, n: 1 },
@@ -120,6 +126,7 @@ pub fn craft(grid: [u8; 9]) -> core.item.Stack {
     let w = x1 - x0
     let h = y1 - y0
     for r in RECIPES { if matches(r, grid, x0, y0, w, h, 1) { return core.item.Stack { id: r.out, n: r.n } } }
+    for t in 0..3u64 { for r in SHAPES { if matches(r, grid, x0, y0, w, h, core.block.MATERIALS[t]) { return core.item.Stack { id: r.out + t.to_u8(), n: r.n } } } }
     for t in 0..5u64 {
         for r in TOOLS {
             if matches(r, grid, x0, y0, w, h, MATERIALS[t]) { return core.item.Stack { id: core.item.tool(t.to_u8(), r.out), n: 1 } }

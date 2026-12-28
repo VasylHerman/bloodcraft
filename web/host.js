@@ -297,7 +297,7 @@ async function play(seed, net, me, land) {
       renderer.draw({
         eye: [v[0], v[1], v[2]], yaw: s.yaw, pitch: s.pitch, fov: (settings.fov + wide * 7) * Math.PI / 180, far: wet ? 28 : radius * 16,
         dark: v[3], sun: [Math.cos(a), Math.sin(a), 0], sky, zenith, time: now / 1000,
-        target: u[10] ? [u[11] | 0, u[12] | 0, u[13] | 0] : null, boxes: w.view('f32', boxes, n * 16), boxCount: n,
+        target: u[10] ? [u[11] | 0, u[12] | 0, u[13] | 0, u[10]] : null, boxes: w.view('f32', boxes, n * 16), boxCount: n,
       })
       if (net) label(acc / TICK)
     } catch (err) { return fail(w.trap(err)) }

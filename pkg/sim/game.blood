@@ -185,7 +185,8 @@ pub fn Game.hear(g: Game, i: u64, mut out: [u32]) -> u64 {
 }
 
 /// 0 stone, 1 earth, 2 wood, 3 sand, 4 glass, 5 leaves.
-pub fn material(b: u8) -> u32 {
+pub fn material(id: u8) -> u32 {
+    let b = core.block.base(id)
     if b == core.block.LOG || b == core.block.PLANKS || b == core.block.TABLE || b == core.block.CHEST || core.block.is_bed(b) || b == core.block.TORCH || core.block.is_wall_torch(b) || core.block.is_ladder(b) || core.block.is_door(b) || b == core.block.FENCE || core.block.is_gate(b) { return 2 }
     if b == core.block.SAND || b == core.block.GRAVEL { return 3 }
     if b == core.block.GLASS { return 4 }
@@ -247,7 +248,7 @@ priv fn Game.land(mut g: Game) {
     let x = cell_of(g.me.body.pos.x)
     let z = cell_of(g.me.body.pos.z)
     let y = world.H - 1
-    while y > 1 && !core.block.is_solid(g.grid.get(x, y - 1, z)) { y -= 1 }
+    while y > 1 && !core.block.is_solid(g.grid.get(x, y - 1, z)) && !core.block.is_half(g.grid.get(x, y - 1, z)) { y -= 1 }
     g.me.body.pos.y = y.to_f64()
     g.me.body.vel = Vec3 {}
     g.me.spawn = g.me.body.pos
@@ -303,7 +304,7 @@ pub fn Game.tick_drops(mut g: Game) {
 pub fn Game.drop_at(mut g: Game, at: Vec3, vel: Vec3, s: core.item.Stack, delay: u32) {
     if s.n == 0 { return }
     let id = g.number()
-    let d = Drop { id, body: Body { pos: at, vel, half: 0.125, height: 0.25 }, prev: at, s, delay }
+    let d = Drop { id, body: Body { pos: at, vel, half: 0.125, height: 0.25, step: 0.0 }, prev: at, s, delay }
     if g.drops.len() < MAX_DROPS {
         g.drops.push(d)
         return

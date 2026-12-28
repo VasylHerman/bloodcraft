@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 154
+pub const TILES: u32 = 160
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -174,6 +174,8 @@ pub const BOW_TILES: u32 = 134
 /// String, feather, flint, raw and cooked chicken, spider, its face, chicken, its face, beak,
 /// shears, heart, fence, gate, egg.
 pub const CRITTER_TILES: u32 = 139
+/// Icons of slabs, then of stairs.
+pub const SHAPE_TILES: u32 = 154
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
@@ -185,6 +187,7 @@ pub fn icon(id: u8) -> u32 {
     if id >= core.item.SEEDS && id <= core.item.BREAD { return FARM_TILES + 10 + (id - core.item.SEEDS).to_u32() }
     if core.item.is_armor(id) { return CHEST_TILES + 19 + (id - core.item.ARMOR).to_u32() }
     if id < 64 { return core.block.texture(id, 5) }
+    if core.item.is_shape(id) { return SHAPE_TILES + (id - core.block.SLAB).to_u32() }
     if id == core.item.EGG { return CRITTER_TILES + 14 }
     if id == core.item.SHEARS { return CRITTER_TILES + 10 }
     if id >= core.item.STRING { return CRITTER_TILES + (id - core.item.STRING).to_u32() }
@@ -411,11 +414,21 @@ priv fn chest_tile(k: u32, x: i32, y: i32) -> u32 {
     hex(0xa8712c, 215 + rnd(35, x / 5, y) / 6)
 }
 
+priv fn dim(c: u32) -> u32 { rgb((c & 255).to_i32() * 7 / 8, (c >> 8 & 255).to_i32() * 7 / 8, (c >> 16 & 255).to_i32() * 7 / 8) }
+
 priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
     if t < ITEM_TILES { return block_tile(t, x, y) }
     if t < TOOL_TILES { return item_tile((t - ITEM_TILES + 64).to_u8(), x, y) }
     if t < SKIN_TILES { return tool_tile((t - TOOL_TILES).to_u8() + core.item.TOOL, x, y) }
     if t < CRACK_TILES { return skin_tile(t - SKIN_TILES, x, y) }
+    if t >= SHAPE_TILES {
+        let k = t - SHAPE_TILES
+        let tile = core.block.texture(core.block.MATERIALS[(k % 3).to_u64()], 5)
+        if k < 3 { return if y > 3 && y < 12 { block_tile(tile, x, y) } else { 0 } }
+        // a darker edge tells the steps apart
+        let top = if x < 8 { 8 } else { 16 }
+        return if y >= top { 0 } else if y == top - 1 || x == 0 || (x == 8 && y > 7) { block_tile(tile, x, y) } else { dim(block_tile(tile, x, y)) }
+    }
     if t >= CRITTER_TILES { return critter_tile(t - CRITTER_TILES, x, y) }
     if t >= BOW_TILES { return bow_tile(t - BOW_TILES, x, y) }
     if t >= FARM_TILES { return farm_tile(t - FARM_TILES, x, y) }
@@ -428,7 +441,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 39424 {
+pub fn paint(mut out: [u32]) requires out.len() >= 40960 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {
