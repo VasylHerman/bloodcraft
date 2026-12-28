@@ -35,6 +35,10 @@ fieldset{border:1px solid #4a4c55;border-radius:6px;margin:10px 0}fieldset label
 .grid{display:grid;gap:2px;margin-bottom:10px;width:max-content}.w1{grid-template-columns:var(--s)}.w2{grid-template-columns:repeat(2,var(--s))}.w3{grid-template-columns:repeat(3,var(--s))}.w9{grid-template-columns:repeat(9,var(--s))}
 .top{display:flex;gap:18px;align-items:center;justify-content:center;font-size:24px}#panel .slot{cursor:pointer}#panel .slot:hover{background:rgb(255 255 255/.14)}
 .burn{width:110px;font-size:13px}.burn p{margin:6px 0}.burn s{display:block;height:8px;background:linear-gradient(#e9862b,#e9862b) left/calc(var(--v,0)*100%) 100% no-repeat #151618}
+#guide{z-index:4;background:rgb(0 0 0/.75)}#guide ol{margin:0;padding:0;list-style:none}#guide li{display:flex;align-items:center;gap:14px;margin:10px 0;font-size:18px}#guide svg,#guide img{flex:none;width:44px;height:44px;padding:8px;border-radius:10px;background:#1c1d20;fill:none;stroke:#6cb0ff;stroke-width:2}#guide img{padding:0}#guide circle{fill:#6cb0ff;stroke:none}
+#arrow{position:fixed;width:44px;height:52px;background:#ffd34d;clip-path:polygon(30% 0,70% 0,70% 50%,100% 50%,50% 100%,0 50%,30% 50%);animation:bob 1s ease-in-out infinite alternate;pointer-events:none}@keyframes bob{to{translate:0 -10px}}
+[data-at=right] #arrow{right:14px;bottom:8px}[data-at=middle] #arrow{left:calc(50% - 22px);bottom:8px}[data-at=top] #arrow{right:14px;top:18px;rotate:180deg}
+@media(orientation:landscape){#guide #arrow{left:auto;bottom:auto;right:14px;top:18px;rotate:180deg}#guide li{margin:6px 0;font-size:16px}#guide svg,#guide img{width:36px;height:36px}}
 #held{position:fixed;left:0;top:0;border:0;background:none;pointer-events:none;z-index:2}
 #touch{position:fixed;inset:0;pointer-events:none}#touch>*{position:absolute;pointer-events:auto;touch-action:none}#touch button{background:rgb(255 255 255/.2);touch-action:none}
 #stick{left:24px;bottom:90px;width:130px;height:130px;border-radius:50%;background:rgb(255 255 255/.14)}#stick i{position:absolute;inset:35%;border-radius:50%;background:rgb(255 255 255/.45)}

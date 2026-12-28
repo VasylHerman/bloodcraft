@@ -3,6 +3,7 @@ import { open, LAND } from './wasm.js'
 import { createRenderer } from './gl.js'
 import { createStream } from './stream.js'
 import { BIT, createInput } from './input.js'
+import { installed } from './install.js'
 import { createAudio } from './audio.js'
 import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
@@ -220,7 +221,7 @@ async function play(seed, net, me, land) {
   $('t-bag').onclick = () => { if (active()) act(1, 0, 0) }
   $('t-menu').onclick = pause
   $('t-chat').onclick = () => { if (active()) { input.release(); chat.open() } }
-  $('full').hidden = !document.fullscreenEnabled // iPhone has none
+  $('full').hidden = installed || !document.fullscreenEnabled // iPhone has none
   $('full').onclick = async () => {
     if (document.fullscreenElement) return document.exitFullscreen()
     try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }) } catch (err) { console.warn('full screen:', err.message); return }

@@ -2,7 +2,7 @@ import { createServer, request } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 const root = new URL('../web', import.meta.url).pathname
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css' }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' }
 // `api`: port of server/main.mjs, for shared worlds
 export const serve = (port, api) => new Promise(ok => {
   const s = createServer(async (q, r) => {
