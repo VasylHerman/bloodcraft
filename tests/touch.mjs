@@ -9,6 +9,7 @@ const m = await b.newContext({ viewport: { width: 740, height: 360 }, hasTouch: 
 const p = await m.newPage(); p.on('pageerror', e => errors.push(e.message))
 await p.goto(`http://localhost:${s.address().port}/?seed=1&rd=3&debug`)
 await p.waitForSelector('body[data-ready],body[data-error]', { timeout: 30000 })
+assert.equal(await p.isChecked('#s-hop'), true, 'auto-jump is on for touch')
 await p.tap('#full')
 await p.waitForFunction(() => document.fullscreenElement === document.documentElement && document.getElementById('full').textContent === 'Leave full screen')
 await p.screenshot({ path: 'test-results/menu.png' })

@@ -11,6 +11,8 @@ pub const SNEAK: u32 = 32
 pub const SPRINT: u32 = 64
 pub const ATTACK: u32 = 128
 pub const USE: u32 = 256
+/// The Auto-Jump setting, sent with every input.
+pub const HOP: u32 = 512
 
 /// Sound events: `kind | arg << 8 | volume << 16 | pan << 24`, pan 128 is ahead.
 pub const SND_DIG: u32 = 1

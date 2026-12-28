@@ -21,6 +21,20 @@ pub fn Game.tick_player(mut g: Game) {
 const SLIDE: f64 = 0.15
 priv fn climbs(g: world.Grid, p: Vec3) -> bool { core.block.is_ladder(g.get(cell_of(p.x), cell_of(p.y), cell_of(p.z))) }
 
+/// Whether a step along `d` is stopped by something one block high with room above.
+priv fn ledge(g: world.Grid, p: Vec3, d: Vec3) -> bool {
+    let up = Vec3 { x: p.x, y: p.y + 1.0, z: p.z }
+    if collides(g, up, HALF, TALL) { return false }
+    for k in 0..2u32 {
+        let x = if k == 0 { d.x } else { 0.0 }
+        let z = if k == 0 { 0.0 } else { d.z }
+        // too slanted: slides along
+        if x.abs() + z.abs() < 0.2 { continue }
+        if collides(g, Vec3 { x: p.x + x, y: p.y, z: p.z + z }, HALF, TALL) && !collides(g, Vec3 { x: p.x + x, y: up.y, z: p.z + z }, HALF, TALL) { return true }
+    }
+    false
+}
+
 pub fn Game.walk(mut g: Game) {
     let was = g.me.body.on_ground
     let wet = g.me.body.in_water
@@ -43,7 +57,12 @@ pub fn Game.walk(mut g: Game) {
     let v = g.me.body.vel
     v.x += (s * cos - f * sin) * accel
     v.z += (-s * sin - f * cos) * accel
-    if g.down(JUMP) {
+    let hop = false
+    if g.down(HOP) && was && !wet && !sneak && len > 0.0 && !climbs(g.grid, g.me.body.pos) {
+        let r = 0.45 * boost / (f * f + s * s).sqrt()
+        hop = ledge(g.grid, g.me.body.pos, Vec3 { x: (s * cos - f * sin) * r, z: (-s * sin - f * cos) * r })
+    }
+    if g.down(JUMP) || hop {
         if wet {
             v.y += 0.04
         } else if was && g.me.jump_wait == 0 {

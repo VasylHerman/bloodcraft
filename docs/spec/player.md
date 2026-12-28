@@ -15,6 +15,7 @@ Units are blocks and ticks (20 per second).
 | `m` | 0.98 walk (recalled), * 1.3 sprint, * 0.3 sneak | documented | walking speed |
 | Speeds | walk 4.317, sprint 5.612, sneak 1.295 m/s | derived | walking speed |
 | Sprint jump | +0.2 along facing | documented | - |
+| Auto-Jump | a setting, on by default on touch screens: a normal jump when walking on the ground into something one block high with room above; not when sneaking, in water, on a ladder, along a wall, or at a fence | recalled; distance 0.45 is a guess | auto-jump climbs one block, tests/touch.mjs |
 | Sneaking | cannot step off an edge | brief | sneaking stops at edges |
 | Water | drag 0.8, gravity 0.02, swim up 0.04, move 0.02 | recalled | swimming floats |
 | Fall damage | `ceil(distance - 3)`, none in water | recalled | fall damage |

@@ -63,6 +63,72 @@ test "walls stop the player exactly at their face" {
     assert near(g.me.body.pos.z, 21.3, 0.0001)
 }
 
+/// Highest point and end of a walk with Auto-Jump towards a row of blocks.
+priv fn hop_over(keys: u32, rows: i32, b: u8) -> (f64, Vec3) {
+    let g = arena()
+    for y in 0..rows { for x in 10..40i32 { put_block(mut g, x, 11 + y, 20, b) } }
+    g.me.buttons = keys | HOP
+    let top: f64 = 0.0
+    for _ in 0..60u32 {
+        g.tick()
+        top = std.f64.max(top, g.me.body.pos.y)
+    }
+    (top, g.me.body.pos)
+}
+
+test "auto-jump climbs one block" {
+    for keys in [FORWARD, FORWARD | SPRINT, FORWARD | LEFT] {
+        let (top, end) = hop_over(keys, 1, core.block.STONE)
+        assert top > 12.0 && end.z < 19.0
+    }
+    // two high, a fence, sneaking
+    assert hop_over(FORWARD, 2, core.block.STONE).0 == 11.0
+    assert hop_over(FORWARD, 1, core.block.FENCE).0 == 11.0
+    assert hop_over(FORWARD | SNEAK, 1, core.block.STONE).0 == 11.0
+    // off
+    let g = arena()
+    for x in 10..40i32 { put_block(mut g, x, 11, 20, core.block.STONE) }
+    g.me.buttons = FORWARD
+    run(mut g, 60)
+    assert g.me.body.pos.y == 11.0 && near(g.me.body.pos.z, 21.3, 0.0001)
+}
+
+test "auto-jump needs room and leaves walls alone" {
+    let g = arena()
+    for x in 10..40i32 { put_block(mut g, x, 11, 20, core.block.STONE) }
+    // low roof over the player
+    for z in 18..30i32 { for x in 10..40i32 { put_block(mut g, x, 13, z, core.block.STONE) } }
+    g.me.buttons = FORWARD | HOP
+    run(mut g, 60)
+    assert g.me.body.pos.y == 11.0
+    let h = arena()
+    for z in 0..40i32 { put_block(mut h, 23, 11, z, core.block.STONE) }
+    h.me.yaw = 0.2
+    h.me.buttons = FORWARD | HOP
+    for _ in 0..60u32 {
+        h.tick()
+        assert h.me.body.pos.y == 11.0
+    }
+    // no keys, no hop
+    let s = arena()
+    put_block(mut s, 24, 11, 23, core.block.STONE)
+    s.me.buttons = HOP
+    run(mut s, 20)
+    assert s.me.body.pos.y == 11.0
+}
+
+test "auto-jump walks up a hill" {
+    let g = arena()
+    for i in 0..5i32 { for x in 10..40i32 { for y in 11..=11 + i { put_block(mut g, x, y, 21 - i, core.block.STONE) } } }
+    g.me.buttons = FORWARD | HOP
+    let n: u32 = 0
+    while !(g.me.body.on_ground && g.me.body.pos.y == 16.0) && n < 100 {
+        g.tick()
+        n += 1
+    }
+    assert n < 80
+}
+
 test "sneaking stops at edges, walking does not" {
     for keys in [FORWARD | SNEAK, FORWARD] {
         let g = arena()

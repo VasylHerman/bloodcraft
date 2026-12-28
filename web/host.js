@@ -2,7 +2,7 @@
 import { open, LAND } from './wasm.js'
 import { createRenderer } from './gl.js'
 import { createStream } from './stream.js'
-import { createInput } from './input.js'
+import { BIT, createInput } from './input.js'
 import { createAudio } from './audio.js'
 import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
@@ -13,7 +13,7 @@ import { pack, unpack, gather } from './backup.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
 const TICK = 50, HUD = 104, BOXES = 1024, SAVE = 49152, ENCODED = 34825
-const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6, name: '' }
+const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6, name: '', hop: matchMedia('(pointer: coarse)').matches }
 try { Object.assign(settings, JSON.parse(localStorage.getItem('bloodcraft') ?? '{}')) } catch { /* unreadable settings */ }
 const radius = Math.max(3, Math.min(12, Math.round(Number(q.get('rd') ?? settings.radius)) || 8))
 const audio = createAudio(); audio.setVolume(settings.volume)
@@ -30,6 +30,8 @@ for (const k of ['radius', 'fov', 'sensitivity', 'volume']) {
   i.value = settings[k]; show()
   i.oninput = () => { settings[k] = Number(i.value); show(); audio.setVolume(settings.volume); localStorage.setItem('bloodcraft', JSON.stringify(settings)) }
 }
+$('s-hop').checked = settings.hop
+$('s-hop').onchange = (e) => { settings.hop = e.target.checked; e.target.blur(); localStorage.setItem('bloodcraft', JSON.stringify(settings)) }
 const store = await openStorage().catch((e) => { console.warn('saves are off:', e.message); return null })
 if (!store) $('saved').textContent = 'This browser blocks storage: the world will not be saved.'
 
@@ -270,7 +272,8 @@ async function play(seed, net, me, land) {
           const t = performance.now()
           // both sides must use the very same angles
           const yaw = net ? Math.fround(s.yaw) : s.yaw, pitch = net ? Math.fround(s.pitch) : s.pitch
-          e.bc_tick(h, s.buttons, s.pressed, yaw, pitch, s.selected); net?.input(++seq, s.buttons, s.pressed, yaw, pitch, s.selected); s.pressed = 0
+          const keys = s.buttons | (settings.hop ? BIT.hop : 0)
+          e.bc_tick(h, keys, s.pressed, yaw, pitch, s.selected); net?.input(++seq, keys, s.pressed, yaw, pitch, s.selected); s.pressed = 0
           const ms = performance.now() - t; keep(perf.ticks, ms); perf.tickMax = Math.max(perf.tickMax, ms)
         }
         const n = e.bc_events(h, events, 256)

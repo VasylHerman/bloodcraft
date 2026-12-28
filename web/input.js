@@ -1,5 +1,5 @@
 // Keyboard, mouse and touch to button bits. Bits match pkg/sim/game.blood.
-export const BIT = { forward: 1, back: 2, left: 4, right: 8, jump: 16, sneak: 32, sprint: 64, attack: 128, use: 256 }
+export const BIT = { forward: 1, back: 2, left: 4, right: 8, jump: 16, sneak: 32, sprint: 64, attack: 128, use: 256, hop: 512 }
 // no Ctrl: Ctrl+W closes the tab
 const KEYS = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8, Space: 16, ShiftLeft: 32, KeyR: 64 }
 

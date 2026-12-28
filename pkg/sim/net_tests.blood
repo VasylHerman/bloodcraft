@@ -47,7 +47,7 @@ test "own movement is guessed right in spite of delay" (seed: u64) {
     let lag: u64 = 4
     for t in 0..300u32 {
         let u = wander(salt, t)
-        v.me.buttons = u.buttons
+        v.me.buttons = u.buttons | HOP
         v.me.yaw = u.yaw
         let before = v.me.body.pos
         v.tick()
@@ -55,7 +55,7 @@ test "own movement is guessed right in spite of delay" (seed: u64) {
         s.start()
         if t.to_u64() >= lag {
             let o = wander(salt, t - lag.to_u32())
-            s.play(0, t - lag.to_u32() + 1, o.buttons, 0, o.yaw, 0.0, 0)
+            s.play(0, t - lag.to_u32() + 1, o.buttons | HOP, 0, o.yaw, 0.0, 0)
         }
         s.finish()
         s.mobs.clear()
