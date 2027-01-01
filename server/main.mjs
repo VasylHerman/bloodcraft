@@ -26,6 +26,7 @@ async function enter(peer, m) {
   if (m.v !== version) return peer.close(4007, 'The game was updated. Reload the page.')
   peer.key = hash(m.key)
   peer.name = String(m.name ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 16) || 'Player'
+  peer.skin = m.skin === 1 ? 1 : 0
   const row = await store.find(hash(m.world))
   if (!row) return peer.close(4001, 'There is no world behind this link.')
   if (!worlds.has(row.id)) {
@@ -102,7 +103,7 @@ const server = Bun.serve({
       if (--p.tokens < 0) return p.close(4004, 'Your browser sent too much.')
       if (typeof m === 'string') {
         if (p.world) {
-          let text = ''; try { const o = JSON.parse(m); if (o.t === 'chat') text = tidy(o.text) } catch { /* nothing to say */ }
+          let text = ''; try { const o = JSON.parse(m); if (o.t === 'skin') return p.world.dress(p, o.skin); if (o.t === 'chat') text = tidy(o.text) } catch { /* nothing to say */ }
           if (!text) return
           p.talk = Math.min((p.talk ?? 5) + (t - (p.talked ?? t)) / 500, 5); p.talked = t
           if (p.talk < 1) return p.send(JSON.stringify({ t: 'chat', text: 'Too fast. Wait a moment.' }))

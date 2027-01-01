@@ -27,6 +27,12 @@ try {
   await c.waitForSelector(label); await a.waitForSelector(label)
   assert.equal(await c.textContent(label), 'Ann'); assert.equal(await a.textContent(label), 'Bo')
   await c.screenshot({ path: 'test-results/together.png' })
+  // a new skin shows at once, and only there
+  const emo = (p) => p.evaluate(() => { const v = game.w.view('f32', game.boxPtr, game.boxes() * 16); let n = 0; for (let i = 11; i < v.length; i += 16) if (v[i] >= 160) n++; return n })
+  assert.equal(await emo(c), 0)
+  const pick = async (v) => { await a.keyboard.press('Escape'); await a.waitForSelector('#menu:not([hidden])'); await a.selectOption('#s-skin', v); await a.click('#resume') }
+  await pick('1'); await until('emo', async () => await emo(c) === 6); assert.equal(await emo(a), 0); await c.screenshot({ path: 'test-results/emo.png' })
+  assert.equal(await a.evaluate(() => JSON.parse(localStorage.getItem('bloodcraft')).skin), 1)
   // drop by hand: one digs, both see the hole
   const hole = (p, at) => p.evaluate(([x, y, z]) => { const { w, h } = game, c = w.alloc(32768), o = w.alloc(34825), n = w.e.bc_chunk(h, x >> 4, z >> 4, c, 32768, o, 34825); return n ? w.view('u8', c, 32768)[(z & 15) << 11 | (x & 15) << 7 | y] : -1 }, at)
   const under = [Math.floor(pa[0]), Math.floor(pa[1]) - 2, Math.floor(pa[2])]

@@ -21,8 +21,10 @@ the server are our own design and claim no likeness.
 | Hurting players | off: clicks pass through other players | our own choice | - |
 
 | Looks | armour, the item in hand and lying in bed show on other players | recalled | guests see gear and sleepers |
+| Skin | normal or emo, picked in the settings and kept by the browser; a change shows to the others at once, armour goes on top | our own choice | a skin changes the body and keeps the armour, tests/together.mjs |
 
 Gaps: other players do not push each other. Sneaking, eating and looking up or down do not show on them.
+Nobody sees their own skin, as there is no view from outside.
 
 ## Chunks
 

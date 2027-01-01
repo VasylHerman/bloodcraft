@@ -43,8 +43,10 @@ export class World {
 
   names() {
     const names = Array.from({ length: PLAYERS }, (_, i) => this.players.get(i)?.name ?? '')
-    for (const p of this.players.values()) p.send(JSON.stringify({ t: 'names', names }))
+    const skins = Array.from({ length: PLAYERS }, (_, i) => this.players.get(i)?.skin ?? 0)
+    for (const p of this.players.values()) p.send(JSON.stringify({ t: 'names', names, skins }))
   }
+  dress(peer, skin) { if (skin !== peer.skin && (skin === 0 || skin === 1)) { peer.skin = skin; this.names() } }
 
   tell(text, except) { for (const p of this.players.values()) if (p !== except) p.send(JSON.stringify({ t: 'chat', text })) }
   where(i) { this.e.bc_where(this.h, i, this.spot, 5); return [...this.w.view('f64', this.spot, 5)] }

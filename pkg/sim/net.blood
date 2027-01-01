@@ -7,6 +7,7 @@ namespace sim
 pub const STATE_WORDS: u64 = 32768
 const HEAD: u64 = 25
 const MAX_EDITS: u64 = 8000
+/// A multiple of 4: shirts and skins go by the last two bits.
 const FRIEND_ID: u32 = 65000
 /// Mobs further than this are not sent.
 const SIGHT: f64 = 72.0
@@ -34,6 +35,8 @@ pub struct Guest {
     known: Vec<u32> = []
     /// How far the drawn eye lags behind a correction.
     slip: Vec3 = Vec3 {}
+    /// By place: 0 normal, 1 emo.
+    skins: [u32; 4] = [0; 4]
 }
 
 /// HUD words a guest works out alone.
@@ -520,6 +523,9 @@ pub fn Game.take_sounds(mut g: Game, mut out: [u32]) -> u64 {
     g.far.sounds.clear()
     n
 }
+
+/// Dress the player at a place.
+pub fn Game.dress(mut g: Game, place: u32, skin: u32) { if place < 4 { g.far.skins[place.to_u64()] = skin } }
 
 /// Other players to label: place in the list and x, y, z of the spot above the head.
 pub fn Game.friends(g: Game, t: f64, mut out: [f64]) -> u64 {

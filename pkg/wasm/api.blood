@@ -296,6 +296,14 @@ pub fn bc_apply(h: u64, state: [u32]) -> bool {
     g.apply(state)
 }
 
+/// How the player at a place looks: 0 normal, 1 emo.
+@export("bc_skin")
+pub fn bc_skin(h: u64, place: u32, skin: u32) {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.dress(place, skin)
+}
+
 /// Other players: place, x, y, z of each label. Returns how many.
 @export("bc_friends")
 pub fn bc_friends(h: u64, t: f64, mut out: [f64]) -> u32 {
@@ -314,5 +322,5 @@ pub fn bc_items(mut out: [u32]) {
 }
 
 test "tile numbers agree" {
-    assert sim.SKIN == mesh.art.SKIN_TILES.to_f32() && sim.CRACK == mesh.art.CRACK_TILES.to_f32() && sim.FRIENDS == mesh.art.FRIEND_TILES.to_f32() && sim.PLATES == mesh.art.PLATE_TILES.to_f32() && sim.BONES == mesh.art.BOW_TILES.to_f32() + 3.0 && sim.CRITTERS == mesh.art.CRITTER_TILES.to_f32() + 5.0 && core.block.texture(core.block.LADDER, 0) == mesh.art.BOW_TILES && core.block.texture(core.block.FENCE, 0) == mesh.art.CRITTER_TILES + 12 && core.block.texture(core.block.FARMLAND, 3) == mesh.art.FARM_TILES && sim.FLEECE.to_u32() == core.block.texture(core.block.WOOL, 0)
+    assert sim.SKIN == mesh.art.SKIN_TILES.to_f32() && sim.CRACK == mesh.art.CRACK_TILES.to_f32() && sim.FRIENDS == mesh.art.FRIEND_TILES.to_f32() && sim.PLATES == mesh.art.PLATE_TILES.to_f32() && sim.EMO == mesh.art.EMO_TILES.to_f32() && sim.BONES == mesh.art.BOW_TILES.to_f32() + 3.0 && sim.CRITTERS == mesh.art.CRITTER_TILES.to_f32() + 5.0 && core.block.texture(core.block.LADDER, 0) == mesh.art.BOW_TILES && core.block.texture(core.block.FENCE, 0) == mesh.art.CRITTER_TILES + 12 && core.block.texture(core.block.FARMLAND, 3) == mesh.art.FARM_TILES && sim.FLEECE.to_u32() == core.block.texture(core.block.WOOL, 0)
 }

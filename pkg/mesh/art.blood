@@ -1,7 +1,7 @@
 /// Procedural 16x16 RGBA tiles and item icons. No image assets anywhere.
 namespace mesh.art
 
-pub const TILES: u32 = 160
+pub const TILES: u32 = 166
 pub const TILE_PIXELS: u64 = 256
 
 @inline(always)
@@ -176,6 +176,8 @@ pub const BOW_TILES: u32 = 134
 pub const CRITTER_TILES: u32 = 139
 /// Icons of slabs, then of stairs.
 pub const SHAPE_TILES: u32 = 154
+/// Emo skin: face, hair, jeans, chest, hoodie, sleeve.
+pub const EMO_TILES: u32 = 160
 
 /// Tile shown in the inventory for an item. Blocks use their side texture.
 pub fn icon(id: u8) -> u32 {
@@ -231,6 +233,41 @@ priv fn friend_tile(k: u32, x: i32, y: i32) -> u32 {
     if k == 2 { return hex(if y > 13 { 0x3a2a1c } else { 0x4c4c58 }, s) }
     let c: [u32; 4] = [0xc4552d, 0x3f8f4f, 0x7a4fb0, 0xd0a030]
     hex(c[(k - 3).to_u64()], if y < 2 || x == 7 { 185 } else { s })
+}
+
+priv fn emo_tile(k: u32, x: i32, y: i32) -> u32 {
+    let s = 225 + rnd(70 + k, x / 2, y / 2) / 9
+    let pink: u32 = 0xe8409a
+    let hair = hex(0x1b1a22, s + rnd(76, x, 0) / 8)
+    match k {
+        0 => {
+            // the fringe falls over one eye
+            let low = 12 - x * 2 / 3
+            if x > 4 && x < 14 && (y == low + 2 || y == low + 3) { return hex(pink, s) }
+            if y >= low || x == 0 || x > 13 { return hair }
+            if x > 2 && x < 6 && y > 5 && y < 8 { return hex(if y == 7 || x == 3 { 0xf4f4f0 } else { 0x3a6a8a }, 256) }
+            if x > 1 && x < 7 && y > 4 && y < 9 { return hex(0x18141c, 256) }
+            if y == 2 && x > 5 && x < 11 { return hex(if x == 9 { 0xd8d8e0 } else { 0x8a4a5a }, 256) }
+            hex(0xf0d8cc, s)
+        }
+        1 => if x == 4 || x == 5 { hex(pink, s) } else { hair },
+        2 => {
+            if y > 12 { return hex(if y == 14 && x % 3 == 1 { 0xd0d0d8 } else { 0x101014 }, 256) }
+            if y == 0 || (y == 3 && x > 5 && x < 10) { return hex(0xf0f0ec, s) }
+            if y < 4 { return hex(0x141418, s) }
+            if y == 8 && x > 4 && x < 11 { return hex(0xe0c4b8, s) }
+            hex(0x30303c, s)
+        }
+        3 => {
+            let dx = if x < 8 { 7 - x } else { x - 8 }
+            let heart = (y > 8 && y < 11 && dx > 0 && dx < 4) || (y > 6 && y < 9 && dx < 4) || (y > 3 && y < 7 && dx < y - 3)
+            if heart { return hex(if x == 8 - (y & 1) { 0x1e1d26 } else { pink }, s) }
+            if y > 11 && (x == 5 || x == 10) { return hex(0xe8e8ec, s) }
+            hex(0x1e1d26, if y < 2 { 190 } else { s })
+        }
+        4 => hex(0x1e1d26, if y < 2 { 190 } else { s }),
+        _ => hex(if y > 2 && y / 2 % 2 == 0 { pink } else { 0x1e1d26 }, s),
+    }
 }
 
 priv fn plate_tile(k: u32, x: i32, y: i32) -> u32 {
@@ -421,6 +458,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
     if t < TOOL_TILES { return item_tile((t - ITEM_TILES + 64).to_u8(), x, y) }
     if t < SKIN_TILES { return tool_tile((t - TOOL_TILES).to_u8() + core.item.TOOL, x, y) }
     if t < CRACK_TILES { return skin_tile(t - SKIN_TILES, x, y) }
+    if t >= EMO_TILES { return emo_tile(t - EMO_TILES, x, y) }
     if t >= SHAPE_TILES {
         let k = t - SHAPE_TILES
         let tile = core.block.texture(core.block.MATERIALS[(k % 3).to_u64()], 5)
@@ -441,7 +479,7 @@ priv fn pixel(t: u32, x: i32, y: i32) -> u32 {
 }
 
 /// Fill `out` with `TILES` tiles of 256 RGBA pixels, bottom row first.
-pub fn paint(mut out: [u32]) requires out.len() >= 40960 {
+pub fn paint(mut out: [u32]) requires out.len() >= 42496 {
     let i: u64 = 0
     for t in 0..TILES {
         for y in 0..16i32 {

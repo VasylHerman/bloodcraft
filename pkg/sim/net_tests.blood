@@ -189,6 +189,30 @@ test "a player comes back as they left" {
     assert s.me.slots[WORN].id == core.item.ARMOR && s.me.bed is .Some(_) && !s.load_player(3, w)
 }
 
+test "a skin changes the body and keeps the armour" {
+    let s = server(2)
+    let v = visitor()
+    let out = Vec.filled<u32>(STATE_WORDS, 0)
+    s.focus(1)
+    s.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
+    s.start()
+    s.finish()
+    s.mobs.clear()
+    let n = s.snapshot(0, mut out)
+    assert v.apply(out[0..n])
+    let boxes = Vec.filled<f32>(64 * BOX, 0.0)
+    for (place, skin, want) in [(0u32, 1u32, 0u64), (1, 1, 6), (1, 7, 0), (9, 1, 0)] {
+        v.dress(place, skin)
+        let emo: u64 = 0
+        let plates: u64 = 0
+        for i in 0..v.boxes(1.0, { _ => 0 }, mut boxes) {
+            let t = boxes[i * BOX + 11]
+            if t >= EMO { emo += 1 } else if t >= PLATES && t < PLATES + 6.0 { plates += 1 }
+        }
+        assert emo == want && plates == 1
+    }
+}
+
 test "guests see gear and sleepers" {
     let s = server(2)
     let v = visitor()
