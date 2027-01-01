@@ -575,9 +575,10 @@ test "version 4 saves still load" {
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
     // version 4 had no armour words between the bed and the counts, and shorter mobs
-    let v = Vec.filled<u32>(n - 7, 0)
-    let cut = n - MOB_WORDS - 7
-    for i in 0..n - 7 { v[i] = if i < cut { w[i] } else { w[i + 4] } }
+    let old = n - 7 - MODE_WORDS
+    let v = Vec.filled<u32>(old, 0)
+    let cut = old - MOB_WORDS
+    for i in 0..old { v[i] = if i < cut { w[i] } else { w[i + 4 + MODE_WORDS] } }
     v[0] = 4
     let h = Game.new(1, 1, 2)
     h.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
@@ -976,10 +977,10 @@ test "version 1 saves still load" {
     g.furnaces.push(Furnace { x: -5, y: 11, z: 9, burn: 44 })
     let w = Vec.filled<u32>(SAVE_WORDS, 0)
     let n = g.save(mut w)
-    // version 1 had no chest count, bed, armour, mobs or drops
+    // version 1 had no chest count, bed, armour, mode, mobs or drops
     w[0] = 1
     let h = Game.new(1, 1, 2)
-    assert h.load(w.view_of()[0..n - 11])
+    assert h.load(w.view_of()[0..n - 11 - MODE_WORDS])
     assert h.me.slots[3].n == 5 && h.furnaces[0].burn == 44 && h.chests.len() == 0
 }
 

@@ -24,6 +24,8 @@ pub struct Arrow {
     full: bool = false
     /// A thrown egg.
     pub egg: bool = false
+    /// Shot in creative: nobody can pick it up.
+    free: bool = false
 }
 
 fn stops_arrow(b: u8) -> bool { core.block.is_solid(b) || core.block.is_thin(b) }
@@ -75,13 +77,16 @@ pub fn Game.loose(mut g: Game) {
     let t = g.me.draw.to_f64() / FULL_DRAW.to_f64()
     let power = std.f64.min((t * t + 2.0 * t) / 3.0, 1.0)
     g.me.draw = 0
-    let .Some(i) = g.quiver() else { return }
-    if power < 0.1 { return }
-    let s = g.me.slots[i]
-    s.n -= 1
-    g.me.slots[i] = if s.n == 0 { core.item.Stack {} } else { s }
+    let from = g.quiver()
+    if power < 0.1 || (from is .None && !g.me.creative) { return }
+    if from is .Some(i) && !g.me.creative {
+        let s = g.me.slots[i]
+        s.n -= 1
+        g.me.slots[i] = if s.n == 0 { core.item.Stack {} } else { s }
+    }
     let e = g.eye()
     g.fly(Vec3 { x: e.x, y: e.y - 0.1, z: e.z }, along(Vec3 {}, facing(g.me.yaw, g.me.pitch), 3.0 * power), true, power >= 1.0)
+    g.arrows[g.arrows.len() - 1].free = g.me.creative
     g.use_up(1)
 }
 
@@ -115,7 +120,7 @@ priv fn Game.arrow_step(mut g: Game, mut a: Arrow) -> bool {
             a.stuck = false
             a.vel = Vec3 {}
         }
-        return !a.mine || !g.collect(a)
+        return !a.mine || a.free || !g.collect(a)
     }
     let speed = length(a.vel)
     let d = if speed > 0.0001 { along(Vec3 {}, a.vel, 1.0 / speed) } else { Vec3 { x: 0.0, y: -1.0, z: 0.0 } }

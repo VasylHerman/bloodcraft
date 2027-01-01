@@ -42,13 +42,33 @@ priv fn ledge(g: world.Grid, p: Vec3, d: Vec3) -> bool {
     false
 }
 
+/// Ticks between two presses of jump to take off or stop flying.
+const TAP: u32 = 7
+const CEILING: f64 = 250.0
+
+/// Whether the player flies this tick. A guest's guess runs this too.
+priv fn Game.flies(mut g: Game) -> bool {
+    let jump = g.down(JUMP)
+    if g.me.tap > 0 { g.me.tap -= 1 }
+    if jump && !g.me.jumped {
+        if g.me.tap > 0 && g.me.creative {
+            g.me.flying = !g.me.flying
+            g.me.tap = 0
+        } else { g.me.tap = TAP }
+    }
+    g.me.jumped = jump
+    g.me.creative && g.me.flying
+}
+
 pub fn Game.walk(mut g: Game) {
-    let was = g.me.body.on_ground
+    let fly = g.flies()
+    if fly { g.me.body.in_water = false }
+    let was = g.me.body.on_ground && !fly
     let wet = g.me.body.in_water
-    let sneak = g.down(SNEAK)
+    let sneak = g.down(SNEAK) && !fly
     let f: f64 = (if g.down(FORWARD) { 1.0 } else { 0.0 }) - (if g.down(BACK) { 1.0 } else { 0.0 })
     let s: f64 = (if g.down(RIGHT) { 1.0 } else { 0.0 }) - (if g.down(LEFT) { 1.0 } else { 0.0 })
-    if f <= 0.0 || sneak || g.me.hunger <= 6 || g.me.body.blocked { g.me.sprinting = false } else if g.down(SPRINT) { g.me.sprinting = true }
+    if f <= 0.0 || sneak || (g.me.hunger <= 6 && !g.me.creative) || g.me.body.blocked { g.me.sprinting = false } else if g.down(SPRINT) { g.me.sprinting = true }
     let k: f64 = if sneak { 0.294 } else { 0.98 }
     f *= k
     s *= k
@@ -58,7 +78,7 @@ pub fn Game.walk(mut g: Game) {
         s /= len
     }
     let boost: f64 = if g.me.sprinting { 1.3 } else { 1.0 }
-    let accel = if wet { 0.02 } else if was { 0.1 * boost } else { 0.02 * boost }
+    let accel = if fly { if g.me.sprinting { 0.1 } else { 0.05 } } else if wet { 0.02 } else if was { 0.1 * boost } else { 0.02 * boost }
     let sin = g.me.yaw.sin()
     let cos = g.me.yaw.cos()
     let v = g.me.body.vel
@@ -69,7 +89,11 @@ pub fn Game.walk(mut g: Game) {
         let r = 0.45 * boost / (f * f + s * s).sqrt()
         hop = ledge(g.grid, g.me.body.pos, Vec3 { x: (s * cos - f * sin) * r, z: (-s * sin - f * cos) * r })
     }
-    if g.down(JUMP) || hop {
+    if fly {
+        if g.down(JUMP) { v.y += 0.15 }
+        if g.down(SNEAK) { v.y -= 0.15 }
+        if g.me.body.pos.y > CEILING { v.y = std.f64.min(v.y, 0.0) }
+    } else if g.down(JUMP) || hop {
         if wet {
             v.y += 0.04
         } else if was && g.me.jump_wait == 0 {
@@ -85,7 +109,7 @@ pub fn Game.walk(mut g: Game) {
         g.me.jump_wait = 0
     }
     if sneak && was && v.y <= 0.0 { v = hold_edge(g.grid, g.me.body.pos, v) }
-    if climbs(g.grid, g.me.body.pos) {
+    if !fly && climbs(g.grid, g.me.body.pos) {
         v.x = std.f64.clamp(v.x, -SLIDE, SLIDE)
         v.z = std.f64.clamp(v.z, -SLIDE, SLIDE)
         v.y = std.f64.max(v.y, if sneak { 0.0 } else { -SLIDE })
@@ -96,7 +120,9 @@ pub fn Game.walk(mut g: Game) {
     g.me.body.advance(g.grid)
     let to = g.me.body.pos
     if wet && g.me.body.blocked && !collides(g.grid, Vec3 { x: to.x + v.x, y: to.y + 0.6, z: to.z + v.z }, HALF, TALL) { g.me.body.vel.y = 0.3 }
-    if climbs(g.grid, to) {
+    if fly {
+        g.me.fall = 0.0
+    } else if climbs(g.grid, to) {
         g.me.fall = 0.0
         if g.me.body.blocked || g.down(JUMP) { g.me.body.vel.y = 0.2 }
     } else if g.me.body.in_water {
@@ -106,11 +132,15 @@ pub fn Game.walk(mut g: Game) {
         g.me.fall += from.y - to.y
     }
     if g.me.body.on_ground {
+        g.me.flying = false
         if g.me.fall > 3.0 { g.hurt((g.me.fall - 3.0).ceil(), .None) }
         if g.me.fall > 0.5 { g.trample() }
         g.me.fall = 0.0
     }
-    g.me.body.settle(was)
+    if fly {
+        let u = g.me.body.vel
+        g.me.body.vel = Vec3 { x: if u.x.abs() < 0.003 { 0.0 } else { u.x * 0.91 }, y: if u.y.abs() < 0.003 { 0.0 } else { u.y * 0.6 }, z: if u.z.abs() < 0.003 { 0.0 } else { u.z * 0.91 } }
+    } else { g.me.body.settle(was) }
     let moved = ((to.x - from.x) * (to.x - from.x) + (to.z - from.z) * (to.z - from.z)).sqrt()
     if wet { g.tire(moved * 0.01) } else if g.me.sprinting { g.tire(moved * 0.1) }
     if g.me.body.on_ground && !sneak {
@@ -137,7 +167,7 @@ priv fn hold_edge(g: world.Grid, p: Vec3, want: Vec3) -> Vec3 {
 }
 
 pub fn Game.tire(mut g: Game, cost: f64) {
-    if g.guest { return }
+    if g.guest || g.me.creative { return }
     g.me.exhaustion += cost
     while g.me.exhaustion >= 4.0 {
         g.me.exhaustion -= 4.0
@@ -146,6 +176,10 @@ pub fn Game.tire(mut g: Game, cost: f64) {
 }
 
 priv fn Game.survive(mut g: Game) {
+    if g.me.creative {
+        g.me.air = 300
+        return
+    }
     let e = g.eye()
     let p = g.me.body.pos
     if core.block.is_water(g.grid.get(cell_of(e.x), cell_of(e.y), cell_of(e.z))) {
@@ -203,7 +237,7 @@ pub fn Game.armor(g: Game) -> (f64, f64) {
 
 /// Damage that armour softens and that wears it.
 pub fn Game.take_hit(mut g: Game, amount: f64, from: Option<Vec3>) {
-    if g.me.immune > 0 || g.me.dead { return }
+    if g.me.immune > 0 || g.me.dead || g.me.creative { return }
     let (p, t) = g.armor()
     let guard = std.f64.min(std.f64.max(p / 5.0, p - 4.0 * amount / (t + 8.0)), 20.0)
     for i in WORN..SLOTS {
@@ -221,16 +255,21 @@ pub fn Game.take_hit(mut g: Game, amount: f64, from: Option<Vec3>) {
 
 /// Damage the player, with knockback away from `from`.
 pub fn Game.hurt(mut g: Game, amount: f64, from: Option<Vec3>) {
-    if g.me.immune > 0 || g.me.dead || amount <= 0.0 || g.guest { return }
+    if g.me.immune > 0 || g.me.dead || amount <= 0.0 || g.guest || g.me.creative { return }
     g.me.immune = 10
     g.me.sleep = 0
     g.me.health = std.f64.max(g.me.health - amount, 0.0)
     g.tire(0.1)
     g.sound(SND_HURT, 0, g.me.body.pos)
     if from is .Some(p) { g.me.body.vel = knock(g.me.body.vel, p, g.me.body.pos, g.me.body.on_ground) }
-    if g.me.health > 0.0 { return }
+    if g.me.health <= 0.0 { g.die() }
+}
+
+pub fn Game.die(mut g: Game) {
     g.me.dead = true
+    g.me.flying = false
     g.close_screen()
+    if g.me.creative { return }
     for i in 0..SLOTS {
         if i >= GRID && i < WORN { continue }
         let a = g.rng.unit() * 0.3 - 0.15
@@ -301,10 +340,10 @@ pub fn yields(b: u8, roll: u32) -> u8 {
     }
 }
 
-/// Remove a block and drop what it yields to `item`.
-pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
+/// Remove a block and spill what it held. Returns what it was, 0 if it stays.
+priv fn Game.clear_block(mut g: Game, x: i32, y: i32, z: i32) -> u8 {
     let b = g.grid.get(x, y, z)
-    if !g.set_block(x, y, z, core.block.AIR) { return }
+    if !g.set_block(x, y, z, core.block.AIR) { return 0 }
     g.sound(SND_BREAK, material(b), Vec3 { x: x.to_f64(), y: y.to_f64(), z: z.to_f64() })
     if b == core.block.FURNACE || b == core.block.FURNACE_LIT {
         if g.furnace_at(x, y, z) is .Some(i) {
@@ -323,7 +362,13 @@ pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
     }
     if core.block.is_bed(b) { g.remove_other_half(x, y, z, b) }
     if core.block.is_door(b) { g.remove_door_half(x, y, z) }
-    if !harvests(b, item) { return }
+    b
+}
+
+/// Remove a block and drop what it yields to `item`.
+pub fn Game.pop_block(mut g: Game, x: i32, y: i32, z: i32, item: u8) {
+    let b = g.clear_block(x, y, z)
+    if b == 0 || !harvests(b, item) { return }
     let id = yields(b, g.rng.next())
     if id != 0 { g.spill(x, y, z, core.item.Stack { id, n: if core.block.is_double(b) { 2 } else { 1 } }) }
     if b == core.block.RIPE {
@@ -339,6 +384,7 @@ fn Game.wear(mut g: Game, amount: u16) {
 }
 
 fn Game.use_up(mut g: Game, amount: u16) {
+    if g.me.creative { return }
     let s = g.me.slots[g.me.selected]
     s.dmg += amount
     if s.dmg >= core.item.durability(s.id) {
@@ -391,6 +437,13 @@ fn Game.attack_or_dig(mut g: Game) {
     let .Some(h) = hit else {
         g.me.dig = .None
         g.me.dig_progress = 0.0
+        return
+    }
+    if g.me.creative {
+        if clicked { g.me.dig_wait = 0 }
+        if g.me.dig_wait > 0 || core.block.mining(g.grid.get(h.x, h.y, h.z)).hardness < 0.0 { return }
+        let _ = g.clear_block(h.x, h.y, h.z)
+        g.me.dig_wait = 5
         return
     }
     let same = if g.me.dig is .Some(o) { o.x == h.x && o.y == h.y && o.z == h.z } else { false }
@@ -527,10 +580,7 @@ priv fn Game.use_item(mut g: Game) {
             return
         }
         if s.n > 0 && core.item.is_placed(s.id) {
-            if g.place(h, b, s.id) {
-                s.n -= 1
-                g.me.slots[g.me.selected] = if s.n == 0 { core.item.Stack {} } else { s }
-            }
+            if g.place(h, b, s.id) { g.use_one() }
             g.me.use_wait = 4
             return
         }
@@ -542,14 +592,13 @@ priv fn Game.use_item(mut g: Game) {
     }
     if s.n > 0 && s.id == core.item.EGG {
         g.throw_egg()
-        s.n -= 1
-        g.me.slots[g.me.selected] = if s.n == 0 { core.item.Stack {} } else { s }
+        g.use_one()
         g.me.use_wait = 4
         g.me.eating = 0
         return
     }
     if s.n > 0 && s.id == core.item.BOW {
-        if g.quiver() is .Some(_) { g.me.draw = 1 }
+        if g.me.creative || g.quiver() is .Some(_) { g.me.draw = 1 }
         g.me.eating = 0
         return
     }
@@ -564,7 +613,7 @@ priv fn Game.use_item(mut g: Game) {
         return
     }
     let (points, sat) = core.item.food(s.id)
-    if points == 0 || s.n == 0 || g.me.hunger >= 20 {
+    if points == 0 || s.n == 0 || g.me.hunger >= 20 || g.me.creative {
         g.me.eating = 0
         return
     }
@@ -578,6 +627,14 @@ priv fn Game.use_item(mut g: Game) {
     g.me.slots[g.me.selected] = if s.n == 0 { core.item.Stack {} } else { s }
 }
 
+/// Take one from the selected slot; creative keeps it.
+fn Game.use_one(mut g: Game) {
+    if g.me.creative { return }
+    let s = g.me.slots[g.me.selected]
+    s.n -= 1
+    g.me.slots[g.me.selected] = if s.n == 0 { core.item.Stack {} } else { s }
+}
+
 priv fn Game.use_bucket(mut g: Game, s: core.item.Stack) {
     let empty = s.id == core.item.BUCKET
     let .Some(h) = cast(g.grid, g.eye(), facing(g.me.yaw, g.me.pitch), REACH, { b => if empty { b == core.block.WATER || !core.block.is_water(b) } else { !core.block.is_water(b) } }) else { return }
@@ -585,7 +642,7 @@ priv fn Game.use_bucket(mut g: Game, s: core.item.Stack) {
     if empty {
         if b != core.block.WATER || !g.set_block(h.x, h.y, h.z, core.block.AIR) { return }
         let full = core.item.Stack { id: core.item.WATER_BUCKET, n: 1 }
-        if s.n == 1 { g.me.slots[g.me.selected] = full } else {
+        if g.me.creative { full.n = 0 } else if s.n == 1 { g.me.slots[g.me.selected] = full } else {
             g.me.slots[g.me.selected].n -= 1
             g.give(mut full, 0, 35)
             if full.n > 0 { g.spill(cell_of(g.me.body.pos.x), cell_of(g.me.body.pos.y + 1.0), cell_of(g.me.body.pos.z), full) }
@@ -595,7 +652,7 @@ priv fn Game.use_bucket(mut g: Game, s: core.item.Stack) {
         if c.y < 0 || c.y >= world.H { return }
         let to = g.grid.get(c.x, c.y, c.z)
         if !core.block.is_replaceable(to) || (to != core.block.WATER && !g.set_block(c.x, c.y, c.z, core.block.WATER)) { return }
-        g.me.slots[g.me.selected] = core.item.Stack { id: core.item.BUCKET, n: 1 }
+        if !g.me.creative { g.me.slots[g.me.selected] = core.item.Stack { id: core.item.BUCKET, n: 1 } }
     }
     g.sound(SND_SPLASH, 0, g.me.body.pos)
 }

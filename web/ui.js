@@ -34,12 +34,24 @@ export function createUi({ tiles, items, act }) {
   const hearts = pips('health'), food = pips('hunger'), bubbles = pips('air'), shields = pips('armor')
   const fill = (list, v, was) => { if (v !== was) list.forEach((p, i) => { p.style.width = `${Math.max(0, Math.min(2, v - i * 2)) * 50}%` }) }
 
-  const cells = new Map()
-  const layout = (screen) => {
+  const cells = new Map(), rank = (id) => id >= 147 ? 63.5 : id // slabs and stairs beside the blocks
+  const ALL = range(1, items.length).filter(nameOf).sort((a, b) => rank(a) - rank(b) || a - b)
+  let list = true
+  const layout = (screen, creative) => {
+    const all = creative && screen === 1 && list
     const p = $('panel'); p.replaceChildren(); cells.clear()
-    const h = document.createElement('h2'); h.textContent = TITLES[screen]
-    const x = document.createElement('button'); x.textContent = 'Close'; x.id = 'shut'; h.append(x); p.append(h)
+    const h = document.createElement('h2'); h.textContent = all ? 'All items' : TITLES[screen]
+    const x = document.createElement('button'); x.textContent = 'Close'; x.id = 'shut'
+    if (creative && screen === 1) { const s = document.createElement('button'); s.textContent = all ? 'My things' : 'All items'; s.id = 'swap'; h.append(s) }
+    h.append(x); p.append(h)
     const group = (cls, ids) => { const g = document.createElement('div'); g.className = `grid ${cls}`; for (const i of ids) { const e = slot(); e.dataset.slot = i; g.append(e); cells.set(i, e) } return g }
+    if (all) {
+      const find = document.createElement('input'), box = document.createElement('div'); find.id = 'find'; find.placeholder = 'Search'; find.autocomplete = 'off'; box.className = 'grid w9 all'
+      for (const id of ALL) { const e = slot(); e.dataset.item = id; paint(e, id | 1 << 8); box.append(e) }
+      find.oninput = () => { const t = find.value.trim().toLowerCase(); for (const e of box.children) e.hidden = !e.title.toLowerCase().includes(t) }
+      find.onkeydown = (e) => { if (e.key === 'Escape') act(2, 0, 0); else if (e.key === 'Enter') find.blur() }
+      p.append(find, box, group('w9 hot', range(0, 9))); return
+    }
     const top = document.createElement('div'); top.className = 'top'
     if (screen === 3) {
       const mid = document.createElement('div'); mid.className = 'burn'; mid.innerHTML = '<p>Fire<s id="burn"></s></p><p>Progress<s id="cook"></s></p>'
@@ -54,6 +66,7 @@ export function createUi({ tiles, items, act }) {
   }
   let hold = 0, long = false
   $('panel').addEventListener('pointerdown', (e) => {
+    const any = e.target.closest('[data-item]'); if (any && e.button === 2) { move(e); act(5, Number(any.dataset.item), 1) }
     const s = e.target.closest('[data-slot]'); if (!s) return
     e.preventDefault(); const i = Number(s.dataset.slot); long = false; move(e)
     if (e.pointerType === 'touch') { hold = setTimeout(() => { long = true; act(0, i, 1) }, 350); return }
@@ -63,14 +76,19 @@ export function createUi({ tiles, items, act }) {
     if (e.pointerType !== 'touch') return
     clearTimeout(hold); const s = e.target.closest('[data-slot]'); if (s && !long) act(0, Number(s.dataset.slot), 0)
   })
-  $('panel').addEventListener('click', (e) => { if (e.target.id === 'shut') act(2, 0, 0) })
+  $('panel').addEventListener('click', (e) => {
+    if (e.target.id === 'shut') act(2, 0, 0)
+    if (e.target.id === 'swap') { list = !list; layout(1, true) }
+    const any = e.target.closest('[data-item]'); if (any) { move(e); act(5, Number(any.dataset.item), e.pointerType === 'touch' || e.shiftKey ? 2 : 0) }
+  })
   const held = slot(); held.id = 'held'; $('screen').append(held)
   const move = (e) => { held.style.transform = `translate(${e.clientX - 20}px,${e.clientY - 20}px)` }
   addEventListener('pointermove', move)
 
   let last = {}, label = 0
   function show(h, view) {
-    const v = { health: h[0], hunger: h[1], air: Math.ceil(h[2] / 15), selected: h[3], screen: h[4], dead: h[5], armor: h[97] }
+    const v = { health: h[0], hunger: h[1], air: Math.ceil(h[2] / 15), selected: h[3], screen: h[4], dead: h[5], armor: h[97] & 255, creative: h[97] > 255 }
+    if (v.creative !== last.creative) $('stats').hidden = v.creative
     fill(hearts, v.health, last.health); fill(food, v.hunger, last.hunger); fill(bubbles, v.air, last.air)
     fill(shields, v.armor, last.armor); if (v.armor !== last.armor) $('armor').hidden = !v.armor
     if (v.air !== last.air) $('air').hidden = v.air >= 20
@@ -82,7 +100,7 @@ export function createUi({ tiles, items, act }) {
       $('hand').style.backgroundImage = id ? icon(id) : ''; $('hand').classList.toggle('empty', !id)
     }
     v.id = id
-    if (v.screen !== last.screen) { $('screen').hidden = !v.screen; if (v.screen) layout(v.screen) }
+    if (v.screen !== last.screen) { $('screen').hidden = !v.screen; if (v.screen) layout(v.screen, v.creative) }
     if (v.screen) {
       for (const [i, e] of cells) paint(e, h[word(i)])
       paint(held, h[6])

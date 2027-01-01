@@ -137,9 +137,7 @@ fn Game.care(mut g: Game, i: u64, s: core.item.Stack) -> bool {
     }
     m.kept = true
     g.mobs[i] = m
-    let rest = g.me.slots[g.me.selected]
-    rest.n -= 1
-    g.me.slots[g.me.selected] = if rest.n == 0 { core.item.Stack {} } else { rest }
+    g.use_one()
     g.sound(SND_EAT, 0, m.body.pos)
     true
 }

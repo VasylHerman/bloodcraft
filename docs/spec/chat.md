@@ -24,10 +24,11 @@ Written before the code, from memory; no page was read. The words are our own.
 | `/tp who x y z`, `/tp who other` | | recalled | orders obey the rules |
 | `/kill who`, `/kill zombie`, `/kill mobs` | a player dies and drops everything; mobs of a kind, or all night mobs, go without loot; looked-after animals are spared | recalled / our own | orders obey the rules |
 | `/summon mob x y z` | up to the world's 128 mobs | recalled | orders obey the rules |
+| `/gamemode creative who`, `/gamemode survival who` | see creative.md | recalled | tests/chat.mjs, tests/creative.mjs |
 | `/clear who`, `/heal who` | empties all slots; full health and hunger | recalled / our own | orders obey the rules |
 | `/seed`, `/list`, `/say text` | | recalled | tests/server.mjs |
 
 Everybody in a shared world may use commands, and the others are told what was done.
 
-Gaps: no game modes, so no flying. No weather. `/give` takes our item names, and a few of the usual ones. Two
+Gaps: no weather. `/give` takes our item names, and a few of the usual ones. Two
 players may have the same name; commands then mean the first. Deaths do not say what killed. Chat is not kept.

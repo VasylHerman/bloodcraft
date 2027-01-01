@@ -111,7 +111,7 @@ pub fn Game.snapshot(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out.le
     g.focus(i)
     let b = g.me.body
     out[0] = g.me.seq
-    out[1] = (if b.on_ground { 1 } else { 0 }) | (if b.blocked { 2 } else { 0 }) | (if b.in_water { 4 } else { 0 }) | (if g.me.sprinting { 8 } else { 0 }) | (if g.me.landing { 16 } else { 0 }) | (if g.me.dig is .Some(_) { 32 } else { 0 })
+    out[1] = (if b.on_ground { 1 } else { 0 }) | (if b.blocked { 2 } else { 0 }) | (if b.in_water { 4 } else { 0 }) | (if g.me.sprinting { 8 } else { 0 }) | (if g.me.landing { 16 } else { 0 }) | (if g.me.dig is .Some(_) { 32 } else { 0 }) | (if g.me.creative { 64 } else { 0 }) | (if g.me.flying { 128 } else { 0 }) | (if g.me.jumped { 256 } else { 0 }) | (g.me.tap << 16)
     put_vec(mut out, 2, b.pos)
     put_vec(mut out, 8, b.vel)
     put_f64(mut out, 14, g.me.fall)
@@ -365,6 +365,10 @@ pub fn Game.apply(mut g: Game, d: [u32]) -> bool {
     g.me.body.in_water = flags & 4 != 0
     g.me.sprinting = flags & 8 != 0
     g.me.landing = flags & 16 != 0
+    g.me.creative = flags & 64 != 0
+    g.me.flying = flags & 128 != 0
+    g.me.jumped = flags & 256 != 0
+    g.me.tap = flags >> 16 & 7
     g.me.fall = get_f64(d, 14)
     g.me.jump_wait = d[16]
     g.me.immune = d[17]

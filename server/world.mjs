@@ -3,7 +3,7 @@ import { open } from '../web/wasm.js'
 import { run } from '../web/commands.js'
 
 export const RADIUS = 4, PLAYERS = 4
-const SAVE = 49152, ENCODED = 34825, STATE = 32768, PLAYER = 73, CHUNK = 32768
+const SAVE = 49152, ENCODED = 34825, STATE = 32768, PLAYER = 114, CHUNK = 32768
 const LOAD_MS = 3 // per tick
 const now = () => performance.now(), keyOf = (cx, cz) => `${cx},${cz}`
 

@@ -95,7 +95,7 @@ pub fn bc_tick(h: u64, buttons: u32, pressed: u32, yaw: f64, pitch: f64, selecte
 }
 
 /// kind 0: click slot `a` with `b` (0 left, 1 right, 2 quick move); 1: open the pocket screen;
-/// 2: close; 3: respawn; 4: throw one item, or all if `a` is not 0.
+/// 2: close; 3: respawn; 4: throw one item, or all if `a` is not 0; 5: take item `a` from the creative list, see `Game.pick`.
 @export("bc_act")
 pub fn bc_act(h: u64, kind: u32, a: u32, b: u32) {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return }
@@ -110,6 +110,7 @@ priv fn act(mut g: sim.Game, kind: u32, a: u32, b: u32) {
         2 => g.close_screen(),
         3 => g.respawn(),
         4 => g.throw_selected(a != 0),
+        5 => g.pick(a, b),
         _ => {},
     }
 }

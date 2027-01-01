@@ -277,7 +277,7 @@ async function play(seed, net, me, land) {
 
   const len = { hud: HUD } // shrunk by the trap test
   const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t)
-  let last = performance.now(), acc = 0, open_ = 1, wide = 0
+  let last = performance.now(), acc = 0, held = 0, open_ = 1, wide = 0
   function frame(now) {
     if (stopped) return
     const dt = Math.min(now - last, 250); last = now
@@ -289,8 +289,10 @@ async function play(seed, net, me, land) {
           const t = performance.now()
           // both sides must use the very same angles
           const yaw = net ? Math.fround(s.yaw) : s.yaw, pitch = net ? Math.fround(s.pitch) : s.pitch
-          const keys = s.buttons | (settings.hop ? BIT.hop : 0)
-          e.bc_tick(h, keys, s.pressed, yaw, pitch, s.selected); net?.input(++seq, keys, s.pressed, yaw, pitch, s.selected); s.pressed = 0
+          // jump let go and pressed again between two ticks: one tick without it
+          const again = s.pressed & held & BIT.jump
+          const keys = (again ? s.buttons & ~BIT.jump : s.buttons | s.pressed & BIT.jump) | (settings.hop ? BIT.hop : 0)
+          e.bc_tick(h, keys, s.pressed, yaw, pitch, s.selected); net?.input(++seq, keys, s.pressed, yaw, pitch, s.selected); s.pressed = again; held = keys
           const ms = performance.now() - t; keep(perf.ticks, ms); perf.tickMax = Math.max(perf.tickMax, ms)
         }
         const n = e.bc_events(h, events, 256)

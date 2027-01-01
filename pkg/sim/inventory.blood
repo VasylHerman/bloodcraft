@@ -323,6 +323,22 @@ priv fn Game.quick_move(mut g: Game, slot: u64) {
     if s.n > 0 { g.me.slots[slot] = s }
 }
 
+/// Creative: take something from the list of everything. `how`: 0 a stack into the hand, or empty the hand;
+/// 1 one into the hand; 2 a stack into the bar.
+pub fn Game.pick(mut g: Game, id: u32, how: u32) {
+    if !g.me.creative || g.me.screen != POCKET || id > 255 || !core.item.exists(id.to_u8()) { return }
+    let s = core.item.Stack { id: id.to_u8(), n: core.item.max_stack(id.to_u8()) }
+    if how != 2 {
+        if how == 1 { s.n = 1 }
+        g.me.held = if g.me.held.n > 0 { core.item.Stack {} } else { s }
+        return
+    }
+    let to = g.me.selected
+    for i in 0..9u64 { if g.me.slots[8 - i].n == 0 { to = 8 - i } }
+    for i in 0..9u64 { if g.me.slots[i].id == s.id && g.me.slots[i].n > 0 { to = i } }
+    g.me.slots[to] = s
+}
+
 pub fn Game.open_screen(mut g: Game, screen: u32) {
     g.close_screen()
     g.me.screen = screen

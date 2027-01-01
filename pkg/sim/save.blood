@@ -2,8 +2,9 @@
 namespace sim
 
 /// 2 adds chests after the furnaces, 3 the bed, 4 mobs and drops, 5 armour after the bed, 6 arrows at the end,
-/// 7 two more words for each mob.
-const SAVE_VERSION: u32 = 7
+/// 7 two more words for each mob, 8 the mode and the other mode's things after the armour.
+const SAVE_VERSION: u32 = 8
+const MODE_WORDS: u64 = 41
 const STACKS: u64 = 45
 const FIXED: u64 = 65
 const FURNACE_WORDS: u64 = 9
@@ -30,6 +31,20 @@ fn put_vec(mut out: [u32], at: u64, v: Vec3) {
 }
 fn get_vec(d: [u32], at: u64) -> Vec3 { Vec3 { x: get_f64(d, at), y: get_f64(d, at + 2), z: get_f64(d, at + 4) } }
 fn sane(p: Vec3) -> bool { p.x.abs() < 30000000.0 && p.z.abs() < 30000000.0 && p.y.abs() < 1000.0 }
+
+/// The mode and the things of the other one.
+priv fn put_mode(mut out: [u32], at: u64, p: Player) {
+    out[at] = (if p.creative { 1 } else { 0 }) | (if p.flying { 2 } else { 0 })
+    for i in 0..40u64 { out[at + 1 + i] = pack(p.bag[i]) }
+}
+priv fn get_mode(d: [u32], at: u64, mut p: Player) {
+    p.creative = d[at] & 1 != 0
+    p.flying = p.creative && d[at] & 2 != 0
+    for i in 0..40u64 {
+        let s = unpack(d[at + 1 + i])
+        p.bag[i] = if i < GRID || fits(s.id, packed(i)) { s } else { core.item.Stack {} }
+    }
+}
 
 fn unpack(w: u32) -> core.item.Stack {
     let s = core.item.Stack { id: w.to_u8(), n: (w >> 8).to_u8(), dmg: (w >> 16).to_u16() }
@@ -86,6 +101,8 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
         out[at] = pack(g.me.slots[i])
         at += 1
     }
+    put_mode(mut out, at, g.me)
+    at += MODE_WORDS
     let counts = at
     at += 2
     let mobs: u32 = 0
@@ -119,7 +136,7 @@ pub fn Game.save(g: Game, mut out: [u32]) -> u64 requires out.len() >= SAVE_WORD
         put_vec(mut out, at + 6, a.vel)
         out[at + 12] = a.yaw.to_f32().to_bits()
         out[at + 13] = a.pitch.to_f32().to_bits()
-        out[at + 14] = a.age | (if a.stuck { 1 << 16 } else { 0 }) | (if a.mine { 1 << 17 } else { 0 }) | (if a.full { 1 << 18 } else { 0 }) | (if a.egg { 1 << 19 } else { 0 })
+        out[at + 14] = a.age | (if a.stuck { 1 << 16 } else { 0 }) | (if a.mine { 1 << 17 } else { 0 }) | (if a.full { 1 << 18 } else { 0 }) | (if a.egg { 1 << 19 } else { 0 }) | (if a.free { 1 << 20 } else { 0 })
         at += ARROW_WORDS
     }
     at
@@ -139,7 +156,7 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
     }
     if boxes > MAX_CHESTS { return false }
     let after = end + boxes * CHEST_WORDS
-    let rest: u64 = if d[0] >= 5 { 7 } else if d[0] >= 3 { 3 } else { 0 }
+    let rest: u64 = if d[0] >= 8 { 7 + MODE_WORDS } else if d[0] >= 5 { 7 } else if d[0] >= 3 { 3 } else { 0 }
     let living = after + rest
     let mobs: u64 = 0
     let drops: u64 = 0
@@ -184,6 +201,10 @@ pub fn Game.load(mut g: Game, d: [u32]) -> bool {
         let s = if d[0] >= 5 { unpack(d[after + 3 + i]) } else { core.item.Stack {} }
         g.me.slots[WORN + i] = if fits(s.id, WORN + i) { s } else { core.item.Stack {} }
     }
+    g.me.creative = false
+    g.me.flying = false
+    g.me.bag = [core.item.Stack {}; 40]
+    if d[0] >= 8 { get_mode(d, after + 7, mut g.me) }
     g.chests.clear()
     for i in 0..boxes {
         let at = end + i * CHEST_WORDS
@@ -258,7 +279,7 @@ priv fn Game.load_arrows(mut g: Game, d: [u32], from: u64, n: u64) {
         let pitch = std.f32.from_bits(d[at + 13]).to_f64()
         if !sane(pos) || !(length(vel) < 10.0) || !(yaw.abs() < 10.0) || !(pitch.abs() < 10.0) { continue }
         let w = d[at + 14]
-        g.arrows.push(Arrow { id: g.number(), pos, prev: pos, vel, yaw, pitch, age: w & 0xffff, stuck: w & (1 << 16) != 0, mine: w & (1 << 17) != 0, full: w & (1 << 18) != 0, egg: w & (1 << 19) != 0 })
+        g.arrows.push(Arrow { id: g.number(), pos, prev: pos, vel, yaw, pitch, age: w & 0xffff, stuck: w & (1 << 16) != 0, mine: w & (1 << 17) != 0, full: w & (1 << 18) != 0, egg: w & (1 << 19) != 0, free: w & (1 << 20) != 0 })
     }
 }
 
@@ -285,9 +306,10 @@ pub fn Game.wake_chunk(mut g: Game, cx: i32, cz: i32) {
     }
 }
 
-/// 1: words as written below.
-const PLAYER_VERSION: u32 = 1
-pub const PLAYER_WORDS: u64 = 73
+/// 2 adds the mode and the other mode's things at the end.
+const PLAYER_VERSION: u32 = 2
+const PLAYER_ONCE: u64 = 73
+pub const PLAYER_WORDS: u64 = 114
 
 /// One player of a shared world, on their own. Returns the number of words written.
 pub fn Game.save_player(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out.len() >= PLAYER_WORDS {
@@ -311,12 +333,13 @@ pub fn Game.save_player(mut g: Game, i: u64, mut out: [u32]) -> u64 requires out
     for k in 0..4u64 { out[65 + k] = pack(g.me.slots[WORN + k]) }
     put_f64(mut out, 69, g.me.yaw)
     put_f64(mut out, 71, g.me.fall)
+    put_mode(mut out, PLAYER_ONCE, g.me)
     PLAYER_WORDS
 }
 
 /// Put a saved player back into the place they just joined. False, changing nothing, if malformed.
 pub fn Game.load_player(mut g: Game, i: u64, d: [u32]) -> bool {
-    if i >= g.players.len() || !g.is_here(i) || d.len() != PLAYER_WORDS || d[0] != PLAYER_VERSION { return false }
+    if i >= g.players.len() || !g.is_here(i) || d.len() < PLAYER_ONCE || d[0] < 1 || d[0] > PLAYER_VERSION || d.len() != (if d[0] == 1 { PLAYER_ONCE } else { PLAYER_WORDS }) { return false }
     let pos = get_vec(d, 1)
     let health = get_f64(d, 7)
     let saturation = get_f64(d, 9)
@@ -337,6 +360,7 @@ pub fn Game.load_player(mut g: Game, i: u64, d: [u32]) -> bool {
     if d[17].to_i32() >= 0 { g.me.bed = .Some(Cell { x: d[16].to_i32(), y: d[17].to_i32(), z: d[18].to_i32() }) }
     for k in 0..STACKS { g.me.slots[k] = unpack(d[19 + k]) }
     g.me.held = unpack(d[64])
+    if d[0] >= 2 { get_mode(d, PLAYER_ONCE, mut g.me) }
     let yaw = get_f64(d, 69)
     if yaw.abs() < 1000000.0 { g.me.yaw = yaw }
     // items left in the grid or the hand go back

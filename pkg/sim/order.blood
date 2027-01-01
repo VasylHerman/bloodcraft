@@ -10,6 +10,8 @@ pub const ORDER_KILL_MOBS: u32 = 6
 pub const ORDER_SUMMON: u32 = 7
 pub const ORDER_CLEAR: u32 = 8
 pub const ORDER_HEAL: u32 = 9
+/// `n`: 0 survival, 1 creative.
+pub const ORDER_MODE: u32 = 10
 /// For `ORDER_KILL_MOBS`: every night mob.
 pub const ALL_NIGHT: u32 = 255
 
@@ -45,7 +47,7 @@ pub fn Game.order(mut g: Game, kind: u32, who: u64, id: u32, n: u32, at: Vec3) -
         5 => {
             if g.me.dead { return -1 }
             g.me.immune = 0
-            g.hurt(1000.0, .None)
+            if g.me.creative { g.die() } else { g.hurt(1000.0, .None) }
             1
         }
         6 => {
@@ -74,6 +76,11 @@ pub fn Game.order(mut g: Game, kind: u32, who: u64, id: u32, n: u32, at: Vec3) -
             g.me.health = 20.0
             g.me.hunger = 20
             g.me.saturation = 20.0
+            1
+        }
+        10 => {
+            if n > 1 { return -1 }
+            g.set_mode(n == 1)
             1
         }
         _ => -1,

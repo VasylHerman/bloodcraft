@@ -36,8 +36,15 @@ fn wander(seed: u32, t: u32) -> Sent {
     Sent { buttons: keys[(h & 7).to_u64()], yaw: ((h >> 8) & 1023).to_f64() / 100.0 }
 }
 
-test "own movement is guessed right in spite of delay" (seed: u64) {
+fn flutter(buttons: u32, t: u32) -> u32 {
+    let k = t % 60
+    if k < 2 || k == 4 || k == 5 || (k > 20 && k < 30) { buttons | JUMP } else if k < 20 { buttons & ~JUMP } else if k > 45 { (buttons | SNEAK) & ~JUMP } else { buttons & ~JUMP }
+}
+
+/// `creative`: takes off, flies and lands all the time.
+fn follow(seed: u64, creative: bool) {
     let s = server(1)
+    s.me.creative = creative
     let v = visitor()
     let salt = seed.to_u32()
     for x in 20..30i32 { put_block(mut s, x, 11, 20, core.block.STONE) }
@@ -45,8 +52,10 @@ test "own movement is guessed right in spite of delay" (seed: u64) {
     let out = Vec.filled<u32>(STATE_WORDS, 0)
     let boxes: Vec<Vec<u32>> = []
     let lag: u64 = 4
+    let flown: u32 = 0
     for t in 0..300u32 {
         let u = wander(salt, t)
+        if creative { u.buttons = flutter(u.buttons, t) }
         v.me.buttons = u.buttons | HOP
         v.me.yaw = u.yaw
         let before = v.me.body.pos
@@ -55,9 +64,11 @@ test "own movement is guessed right in spite of delay" (seed: u64) {
         s.start()
         if t.to_u64() >= lag {
             let o = wander(salt, t - lag.to_u32())
+            if creative { o.buttons = flutter(o.buttons, t - lag.to_u32()) }
             s.play(0, t - lag.to_u32() + 1, o.buttons | HOP, 0, o.yaw, 0.0, 0)
         }
         s.finish()
+        if s.me.flying { flown += 1 }
         s.mobs.clear()
         let n = s.snapshot(0, mut out)
         let copy: Vec<u32> = []
@@ -71,8 +82,12 @@ test "own movement is guessed right in spite of delay" (seed: u64) {
         }
         let _ = before
     }
+    assert !creative || flown > 100
     assert v.far.pending.len() <= 9 && away(v.far.slip, Vec3 {}) < 0.001
 }
+
+test "own movement is guessed right in spite of delay" (seed: u64) { follow(seed, false) }
+test "own flight is guessed right in spite of delay" (seed: u64) { follow(seed, true) }
 
 test "guests see blocks, items, health and each other" {
     let s = server(2)

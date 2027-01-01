@@ -44,6 +44,14 @@ pub struct Player {
     /// Ticks the bow has been drawn.
     pub draw: u32 = 0
 
+    pub creative: bool = false
+    pub flying: bool = false
+    /// Ticks left for a second press of jump, and whether it was down last tick.
+    tap: u32 = 0
+    jumped: bool = false
+    /// Slots and armour of the other mode.
+    bag: [core.item.Stack; 40] = [core.item.Stack {}; 40]
+
     pub selected: u64 = 0
     pub slots: [core.item.Stack; 80] = [core.item.Stack {}; 80]
     pub held: core.item.Stack = core.item.Stack {}
@@ -71,12 +79,36 @@ pub fn Game.is_dead(g: Game, i: u64) -> bool { if i == g.at { g.me.dead } else {
 @inline
 pub fn Game.body_of(g: Game, i: u64) -> Body { if i == g.at { g.me.body } else { g.players[i].body } }
 
+@inline
+priv fn Game.is_creative(g: Game, i: u64) -> bool { if i == g.at { g.me.creative } else { g.players[i].creative } }
+
+/// Slot of `Player.slots` that place `i` of the bag stands for.
+fn packed(i: u64) -> u64 { if i < GRID { i } else { WORN + i - GRID } }
+
+/// Switch the current player between creative and survival; each has its own things.
+pub fn Game.set_mode(mut g: Game, creative: bool) {
+    if g.me.creative == creative { return }
+    g.close_screen()
+    for i in 0..40u64 {
+        let s = g.me.slots[packed(i)]
+        g.me.slots[packed(i)] = g.me.bag[i]
+        g.me.bag[i] = s
+    }
+    g.me.creative = creative
+    g.me.flying = false
+    g.me.fall = 0.0
+    g.me.draw = 0
+    g.me.eating = 0
+    g.me.dig = .None
+    g.me.dig_progress = 0.0
+}
+
 /// The first living player but `skip` on a ray, and how far. `grow` widens the bodies.
 pub fn Game.struck(g: Game, skip: u64, e: Vec3, d: Vec3, grow: f64, reach: f64) -> Option<(u64, f64)> {
     let best: Option<(u64, f64)> = .None
     let near = reach
     for i in 0..g.players.len() {
-        if i == skip || !g.is_here(i) || g.is_dead(i) { continue }
+        if i == skip || !g.is_here(i) || g.is_dead(i) || g.is_creative(i) { continue }
         let b = g.body_of(i)
         if ray_box(e, d, Vec3 { x: b.pos.x, y: b.pos.y - grow, z: b.pos.z }, b.half + grow, b.height + grow * 2.0, near) is .Some(t) {
             near = t
@@ -86,11 +118,11 @@ pub fn Game.struck(g: Game, skip: u64, e: Vec3, d: Vec3, grow: f64, reach: f64) 
     best
 }
 
-/// Closest living player to a point and the horizontal distance; `None` when there is none.
+/// Closest living player in survival to a point and the horizontal distance; `None` when there is none.
 pub fn Game.hunted(g: Game, p: Vec3) -> Option<(u64, f64)> {
     let best: Option<(u64, f64)> = .None
     for i in 0..g.players.len() {
-        if !g.is_here(i) || g.is_dead(i) { continue }
+        if !g.is_here(i) || g.is_dead(i) || g.is_creative(i) { continue }
         let d = flat(g.body_of(i).pos, p)
         if best is .Some(b) && b.1 <= d { continue }
         best = .Some((i, d))

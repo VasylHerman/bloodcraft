@@ -1,0 +1,204 @@
+namespace sim
+
+fn builder() -> Game {
+    let g = arena()
+    g.me.slots[0] = core.item.Stack { id: core.item.DIAMOND, n: 5 }
+    g.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
+    let _ = g.order(ORDER_MODE, 0, 0, 1, Vec3 {})
+    g
+}
+
+priv fn tap(mut g: Game, buttons: u32, ticks: u64) {
+    g.me.buttons = buttons
+    run(mut g, ticks)
+}
+priv fn take_off(mut g: Game) {
+    tap(mut g, JUMP, 2)
+    tap(mut g, 0, 2)
+    tap(mut g, JUMP, 1)
+}
+
+test "creative keeps its own things" {
+    let g = builder()
+    assert g.me.creative && g.me.slots[0].n == 0 && g.me.slots[WORN].n == 0
+    g.me.slots[0] = core.item.Stack { id: core.block.WOOL, n: 64 }
+    let words = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut words)
+    let h = arena()
+    assert h.load(words[0..n]) && h.me.creative && h.me.slots[0].id == core.block.WOOL
+    assert h.order(ORDER_MODE, 0, 0, 0, Vec3 {}) == 1 && h.me.slots[0] == core.item.Stack { id: core.item.DIAMOND, n: 5 } && h.me.slots[WORN].id == core.item.ARMOR
+    let _ = h.order(ORDER_MODE, 0, 0, 0, Vec3 {})
+    assert h.me.slots[0].n == 5 && h.order(ORDER_MODE, 0, 0, 2, Vec3 {}) == -1
+    let _ = h.order(ORDER_MODE, 0, 0, 1, Vec3 {})
+    assert h.me.slots[0].id == core.block.WOOL
+    // one player alone, also from before there were modes
+    n = g.save_player(0, mut words)
+    assert n == PLAYER_WORDS && h.load_player(0, words[0..n]) && h.me.creative && h.me.bag[0].n == 5 && h.me.bag[GRID].id == core.item.ARMOR
+    words[0] = 1
+    assert !h.load_player(0, words[0..n]) && h.load_player(0, words[0..73]) && !h.me.creative && h.me.bag[0].n == 0
+    words[0] = 3
+    assert !h.load_player(0, words[0..n])
+}
+
+test "nothing hurts in creative" {
+    let g = builder()
+    g.me.health = 7.0
+    g.me.hunger = 9
+    g.me.body.pos.y = 60.0
+    run(mut g, 100)
+    assert g.me.body.on_ground
+    g.take_hit(10.0, .None)
+    put_block(mut g, 24, 11, 24, core.block.WATER)
+    put_block(mut g, 24, 12, 24, core.block.WATER)
+    run(mut g, 600)
+    assert g.me.health == 7.0 && g.me.hunger == 9
+    g.me.slots[3] = core.item.Stack { id: core.block.LOG, n: 9 }
+    assert g.order(ORDER_KILL, 0, 0, 0, Vec3 {}) == 1 && g.me.dead && g.drops.len() == 0 && g.me.slots[3].n == 9
+    g.respawn()
+    assert g.me.creative && !g.me.dead
+}
+
+test "mobs leave creative players alone" {
+    let g = pair()
+    g.set_mode(true)
+    g.time = 18000
+    assert g.hunted(Vec3 { x: 18.5, y: 11.0, z: 24.5 }) is .Some(h) && h.0 == 0
+    g.focus(0)
+    g.set_mode(true)
+    assert g.hunted(Vec3 { x: 18.5, y: 11.0, z: 24.5 }) is .None
+    g.mobs.push(Mob.new(ZOMBIE, Vec3 { x: 24.5, y: 11.0, z: 25.5 }))
+    for _ in 0..100u32 {
+        g.mobs.truncate(1)
+        round(mut g)
+    }
+    g.focus(0)
+    assert g.me.health == 20.0
+    assert g.struck(1, Vec3 { x: 20.5, y: 12.0, z: 24.5 }, Vec3 { x: 1.0, y: 0.0, z: 0.0 }, 0.0, 9.0) is .None
+}
+
+test "flying" {
+    let g = builder()
+    // one press only jumps
+    tap(mut g, JUMP, 2)
+    tap(mut g, 0, 30)
+    assert !g.me.flying && g.me.body.on_ground
+    // two slow ones too
+    tap(mut g, JUMP, 1)
+    tap(mut g, 0, 9)
+    tap(mut g, JUMP, 1)
+    assert !g.me.flying
+    tap(mut g, 0, 30)
+    take_off(mut g)
+    assert g.me.flying
+    tap(mut g, 0, 40)
+    let y = g.me.body.pos.y
+    run(mut g, 40)
+    assert g.me.body.pos.y == y && y > 11.0
+    // up, level, fast
+    tap(mut g, JUMP, 40)
+    assert g.me.body.pos.y > y + 9.0
+    g.me.body.pos = Vec3 { x: 24.5, y: 40.0, z: 50.0 }
+    tap(mut g, FORWARD, 60)
+    let z = g.me.body.pos.z
+    run(mut g, 10)
+    assert near(z - g.me.body.pos.z, 5.44, 0.05)
+    g.me.body.pos.z = 50.0
+    tap(mut g, FORWARD | SPRINT, 40)
+    z = g.me.body.pos.z
+    run(mut g, 10)
+    assert near(z - g.me.body.pos.z, 10.89, 0.1)
+    // never past the ceiling for long
+    g.me.body.pos = Vec3 { x: 24.5, y: 249.0, z: 24.5 }
+    g.me.body.vel = Vec3 {}
+    tap(mut g, JUMP, 100)
+    assert g.me.body.pos.y < 251.5
+    // landing ends it
+    g.me.body.pos.y = 13.0
+    tap(mut g, SNEAK, 30)
+    assert !g.me.flying && g.me.body.pos.y == 11.0
+    // survival cannot
+    g.set_mode(false)
+    take_off(mut g)
+    assert !g.me.flying
+}
+
+test "breaking and placing are free" {
+    let g = builder()
+    g.me.pitch = -1.57
+    g.me.slots[0] = core.item.Stack { id: core.block.PLANKS, n: 3 }
+    g.me.buttons = ATTACK
+    g.me.pressed = ATTACK
+    g.tick()
+    assert g.grid.get(24, 10, 24) == core.block.AIR && g.drops.len() == 0
+    run(mut g, 4)
+    assert g.grid.get(24, 9, 24) == core.block.STONE
+    run(mut g, 60)
+    assert g.grid.get(24, 7, 24) == core.block.AIR && g.drops.len() == 0
+    // bedrock stays
+    let h = builder()
+    put_block(mut h, 24, 10, 24, core.block.BEDROCK)
+    h.me.pitch = -1.57
+    tap(mut h, ATTACK, 30)
+    assert h.grid.get(24, 10, 24) == core.block.BEDROCK
+    // a chest spills, placing takes nothing
+    h.me.buttons = 0
+    h.me.pitch = -0.6
+    h.me.slots[0] = core.item.Stack { id: core.block.PLANKS, n: 1 }
+    h.me.pressed = USE
+    h.tick()
+    let placed: u32 = 0
+    for z in 15..24i32 { if h.grid.get(24, 11, z) == core.block.PLANKS { placed += 1 } }
+    assert placed == 1 && h.me.slots[0].n == 1
+    // a bow without arrows, and nobody gets the arrow
+    h.me.slots[0] = core.item.Stack { id: core.item.BOW, n: 1 }
+    h.me.pitch = 1.5
+    h.me.pressed = USE
+    tap(mut h, USE, 25)
+    tap(mut h, 0, 1)
+    assert h.arrows.len() == 1 && h.me.slots[0].dmg == 0
+    run(mut h, 300)
+    assert h.arrows.len() == 1 && h.quiver() is .None
+}
+
+test "the list gives what exists" {
+    let g = builder()
+    let wool = core.block.WOOL.to_u32()
+    g.pick(wool, 0)
+    assert g.me.held.n == 0
+    g.open_screen(POCKET)
+    g.pick(wool, 0)
+    assert g.me.held == core.item.Stack { id: core.block.WOOL, n: 64 }
+    g.pick(wool, 0)
+    assert g.me.held.n == 0
+    g.pick(wool, 1)
+    assert g.me.held.n == 1
+    g.pick(wool, 0)
+    for bad in [0u32, 128, 255, 313] { g.pick(bad, 0) }
+    assert g.me.held.n == 0
+    for id in 1..=10u32 { g.pick(id, 2) }
+    g.pick(3, 2)
+    assert g.me.slots[0].id == 10 && g.me.slots[1].id == 2 && g.me.slots[8].id == 9 && g.me.slots[9].n == 0
+    g.close_screen()
+    g.set_mode(false)
+    g.open_screen(POCKET)
+    g.pick(wool, 0)
+    assert g.me.held.n == 0
+}
+
+test "version 7 saves still load" {
+    let g = arena()
+    g.me.slots[3] = core.item.Stack { id: core.item.IRON, n: 5 }
+    g.me.slots[WORN] = core.item.Stack { id: core.item.ARMOR, n: 1 }
+    g.mobs.clear()
+    g.mobs.push(Mob.new(PIG, Vec3 { x: 20.5, y: 11.0, z: 30.5 }))
+    g.drops.clear()
+    let w = Vec.filled<u32>(SAVE_WORDS, 0)
+    let n = g.save(mut w)
+    // no mode between the armour and the counts
+    let old = n - MODE_WORDS
+    let v = Vec.filled<u32>(old, 0)
+    for i in 0..old { v[i] = if i < old - MOB_WORDS - 3 { w[i] } else { w[i + MODE_WORDS] } }
+    v[0] = 7
+    let h = builder()
+    assert h.load(v) && !h.me.creative && h.me.slots[3].n == 5 && h.me.slots[WORN].n == 1 && h.me.bag[0].n == 0 && h.mobs.len() == 1 && h.mobs[0].kind == PIG
+}

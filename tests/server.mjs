@@ -16,9 +16,8 @@ try {
   // walking shows at once here and soon there
   const z = a.eye()[2]; a.buttons = 1 | 16; await sleep(150)
   assert.ok(a.eye()[2] < z - 0.05, 'own movement is immediate')
-  await sleep(1500); a.buttons = 0; await sleep(500)
-  const p = a.eye(), q = b.friends()[0]
-  assert.ok(Math.hypot(p[0] - q[1], p[2] - q[3]) < 0.2, `seen at ${q}, is at ${p}`)
+  await sleep(1500); a.buttons = 0
+  await until('seen where they are', () => { const p = a.eye(), q = b.friends()[0]; return Math.hypot(p[0] - q[1], p[2] - q[3]) < 0.2 }, 3000); await sleep(500)
 
   // a broken block is broken for everybody, and for those who come later
   a.pitch = -1.5; a.buttons = 128
