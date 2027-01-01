@@ -22,5 +22,5 @@ Written before the code, from memory; no page was read.
 | Saving | place, speed, direction, age and owner of every arrow; one in a chunk that is not loaded waits | our own | arrows survive a save |
 
 Gaps: skeletons drop no bones, do not
-circle and carry unlimited arrows. Arrows pass through mobs of the same side, and players' arrows through other
-players. Drawing does not slow walking.
+circle and carry unlimited arrows. Skeletons' arrows pass through mobs. Who shot
+an arrow is not saved. Drawing does not slow walking.

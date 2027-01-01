@@ -167,3 +167,71 @@ test "far drops wait" {
     for i in 0..MAX_DROPS { g.drop_at(Vec3 { x: 900.5, y: 30.0, z: i.to_f64() }, Vec3 {}, apple, 0) }
     assert g.drops.len() == MAX_DROPS
 }
+
+/// The second player right in front of the first, who is in focus.
+fn rivals() -> Game {
+    let g = pair()
+    g.me.body.pos = Vec3 { x: 24.5, y: 11.0, z: 22.5 }
+    g.focus(0)
+    g.me.yaw = 0.0
+    g.me.pitch = 0.0
+    g
+}
+
+fn health(g: Game, i: u64) -> f64 { if i == g.at { g.me.health } else { g.players[i].health } }
+
+test "players fight" {
+    let sword = core.item.Stack { id: core.item.TOOL + 16 + core.block.SWORD, n: 1 }
+    let bare: f64 = 0.0
+    for armed in 0..3u32 {
+        let g = rivals()
+        if armed > 0 { g.me.slots[0] = sword }
+        if armed == 2 { for i in 0..4u64 { g.players[1].slots[WORN + i] = core.item.Stack { id: core.item.ARMOR + 8 + i.to_u8(), n: 1 } } }
+        g.players[1].sleep = 5
+        g.me.charge = 100
+        g.me.pressed = ATTACK
+        g.attack_or_dig()
+        let lost = 20.0 - health(g, 1)
+        assert g.at == 0 && g.me.health == 20.0 && g.me.charge == 0 && lost > 0.0
+        assert g.players[1].sleep == 0 && g.players[1].body.vel.z < -0.3
+        if armed == 0 { bare = lost } else if armed == 1 { assert lost > bare && g.me.slots[0].dmg == 1 } else { assert g.players[1].slots[WORN].dmg > 0 && g.me.slots[0].dmg == 1 }
+        // not twice at once
+        g.me.charge = 100
+        g.attack_or_dig()
+        assert health(g, 1) == 20.0 - lost
+    }
+    // out of reach, or behind a wall
+    let g = rivals()
+    g.players[1].body.pos.z = 20.0
+    g.me.pressed = ATTACK
+    g.attack_or_dig()
+    g.players[1].body.pos.z = 22.0
+    for y in 11..=12i32 { put_block(mut g, 24, y, 23, core.block.STONE) }
+    g.attack_or_dig()
+    assert health(g, 1) == 20.0
+}
+
+test "a beaten player drops everything once" {
+    let g = rivals()
+    g.players[1].health = 0.5
+    g.players[1].slots[3] = core.item.Stack { id: core.item.COAL, n: 7 }
+    g.me.pressed = ATTACK
+    g.attack_or_dig()
+    assert g.is_dead(1) && !g.is_dead(0) && g.drops.len() == 1 && g.drops[0].s.n == 7
+    g.attack_or_dig()
+    assert g.drops.len() == 1
+}
+
+test "arrows hit other players" {
+    for egg in [false, true] {
+        let g = rivals()
+        g.players[1].body.pos.z = 16.5
+        let e = g.eye()
+        // from inside the one who shoots
+        g.fly(Vec3 { x: e.x, y: e.y - 0.1, z: e.z }, Vec3 { x: 0.0, y: 0.0, z: -1.5 }, true, false)
+        g.arrows[0].egg = egg
+        for _ in 0..12u32 { g.tick_arrows() }
+        assert g.arrows.len() == 0 && health(g, 0) == 20.0
+        assert if egg { health(g, 1) == 20.0 } else { health(g, 1) < 18.0 }
+    }
+}

@@ -71,6 +71,21 @@ pub fn Game.is_dead(g: Game, i: u64) -> bool { if i == g.at { g.me.dead } else {
 @inline
 pub fn Game.body_of(g: Game, i: u64) -> Body { if i == g.at { g.me.body } else { g.players[i].body } }
 
+/// The first living player but `skip` on a ray, and how far. `grow` widens the bodies.
+pub fn Game.struck(g: Game, skip: u64, e: Vec3, d: Vec3, grow: f64, reach: f64) -> Option<(u64, f64)> {
+    let best: Option<(u64, f64)> = .None
+    let near = reach
+    for i in 0..g.players.len() {
+        if i == skip || !g.is_here(i) || g.is_dead(i) { continue }
+        let b = g.body_of(i)
+        if ray_box(e, d, Vec3 { x: b.pos.x, y: b.pos.y - grow, z: b.pos.z }, b.half + grow, b.height + grow * 2.0, near) is .Some(t) {
+            near = t
+            best = .Some((i, t))
+        }
+    }
+    best
+}
+
 /// Closest living player to a point and the horizontal distance; `None` when there is none.
 pub fn Game.hunted(g: Game, p: Vec3) -> Option<(u64, f64)> {
     let best: Option<(u64, f64)> = .None

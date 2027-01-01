@@ -363,7 +363,7 @@ priv fn Game.aimed(g: Game, e: Vec3, d: Vec3, reach: f64) -> Option<u64> {
     target
 }
 
-priv fn Game.attack_or_dig(mut g: Game) {
+fn Game.attack_or_dig(mut g: Game) {
     let clicked = g.me.pressed & ATTACK != 0 && g.me.screen == CLOSED
     if !clicked && !g.down(ATTACK) {
         g.me.dig = .None
@@ -376,8 +376,14 @@ priv fn Game.attack_or_dig(mut g: Game) {
     let item = g.me.slots[g.me.selected].id
     if clicked {
         let best: f64 = if hit is .Some(h) { std.f64.min(h.dist, HIT_REACH) } else { HIT_REACH }
+        let foe = g.struck(g.at, e, d, 0.0, best)
+        if foe is .Some(f) { best = f.1 }
         if g.aimed(e, d, best) is .Some(i) {
             g.strike(i, item)
+            return
+        }
+        if foe is .Some(f) {
+            g.duel(f.0, item)
             return
         }
         g.me.charge = 0
@@ -416,21 +422,47 @@ priv fn swing_ticks(item: u8) -> f64 {
     if c == core.block.SWORD { 12.5 } else if c == core.block.AXE || c == core.block.SHOVEL { 20.0 } else if c == core.block.PICKAXE { 16.7 } else { 5.0 }
 }
 
-priv fn Game.strike(mut g: Game, i: u64, item: u8) {
+/// Swing at something: the damage it does.
+priv fn Game.swing(mut g: Game, item: u8) -> f64 {
     let c = std.f64.min((g.me.charge.to_f64() + 0.5) / swing_ticks(item), 1.0)
     g.me.charge = 0
-    let m = g.mobs[i]
-    if m.hurt > 0 { return }
     let dmg = core.item.attack_damage(item) * (0.2 + 0.8 * c * c)
     if c > 0.9 && g.me.fall > 0.0 && !g.me.body.on_ground && !g.me.body.in_water { dmg *= 1.5 }
+    dmg
+}
+
+/// What a hit costs the one who made it.
+priv fn Game.spend(mut g: Game, item: u8) {
+    g.tire(0.1)
+    let class = core.item.tool_class(item)
+    g.wear(if class == core.block.SWORD || class == core.block.HOE { 1 } else { 2 })
+}
+
+/// Hit player `i`.
+priv fn Game.duel(mut g: Game, i: u64, item: u8) {
+    let dmg = g.swing(item)
+    let me = g.at
+    let from = g.me.body.pos
+    g.focus(i)
+    let open = g.me.immune == 0
+    if open {
+        g.sound(SND_HIT, 0, g.me.body.pos)
+        g.take_hit(dmg, .Some(from))
+    }
+    g.focus(me)
+    if open { g.spend(item) }
+}
+
+priv fn Game.strike(mut g: Game, i: u64, item: u8) {
+    let dmg = g.swing(item)
+    let m = g.mobs[i]
+    if m.hurt > 0 { return }
     m.body.vel = knock(m.body.vel, g.me.body.pos, m.body.pos, m.body.on_ground)
     m.panic = 80
     g.mobs[i] = m
     g.damage_mob(i, dmg)
     g.sound(SND_HIT, 0, m.body.pos)
-    g.tire(0.1)
-    let class = core.item.tool_class(item)
-    g.wear(if class == core.block.SWORD || class == core.block.HOE { 1 } else { 2 })
+    g.spend(item)
 }
 
 priv fn Game.use_item(mut g: Game) {

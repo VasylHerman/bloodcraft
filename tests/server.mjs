@@ -34,6 +34,8 @@ try {
   b.net.chat('/time set night'); await heard(b, 'The time is now 13000.'); await heard(a, '[Bo: The time is now 13000.]')
   a.net.chat('/give ann lee diamond 5'); await heard(a, 'Gave 5 × Diamond to Ann Lee.'); await until('diamonds', () => [...Array(36).keys()].some(i => a.slot(i).id === 68 && a.slot(i).n === 5))
   await sleep(1500); c.net.chat('/tp cy bo'); await heard(c, /^Moved Cy to/); await until('beside Bo', () => Math.hypot(...c.eye().map((v, i) => v - b.eye()[i])) < 0.6)
+  // a blow lands on the other, once
+  c.pressed = 128; await until('a blow', () => b.hud()[0] < 20); assert.ok(b.hud()[0] > 15 && c.hud()[0] === 20); b.net.chat('/heal bo')
   c.net.chat('/nonsense'); await heard(c, /no command \/nonsense/); c.net.chat('/give bo zzz'); await heard(c, /no item called zzz/); c.net.chat('/constructor'); await heard(c, /no command \/constructor/)
   b.net.chat('/time set day'); a.net.chat('/kill cy'); await heard(b, 'Cy died.'); c.net.act(3, 0, 0); await until('up again', () => c.hud()[5] === 0)
   for (let i = 0; i < 12; i++) b.net.chat(`spam ${i}`); await heard(b, /Too fast/); assert.ok(a.chat.filter(x => /spam/.test(x)).length < 9)

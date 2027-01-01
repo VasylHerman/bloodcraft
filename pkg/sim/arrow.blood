@@ -17,8 +17,10 @@ pub struct Arrow {
     pub pitch: f64 = 0.0
     age: u32 = 0
     pub stuck: bool = false
-    /// Shot by a player: hits mobs and can be picked up.
+    /// Shot by a player: hits mobs too and can be picked up.
     mine: bool = false
+    /// The player it cannot hit.
+    by: u64 = MAX_PLAYERS
     full: bool = false
     /// A thrown egg.
     pub egg: bool = false
@@ -35,13 +37,14 @@ pub fn Game.sees(g: Game, a: Vec3, b: Vec3) -> bool {
     cast(g.grid, Vec3 { x: a.x, y: a.y + EYE, z: a.z }, Vec3 { x: d.x / n, y: d.y / n, z: d.z / n }, n, stops_arrow) is .None
 }
 
+/// Let something fly. `mine`: thrown or shot by the current player.
 pub fn Game.fly(mut g: Game, pos: Vec3, vel: Vec3, mine: bool, full: bool) {
     if g.arrows.len() >= MAX_ARROWS {
         // the oldest makes room
         for i in 1..MAX_ARROWS { g.arrows[i - 1] = g.arrows[i] }
         g.arrows.truncate(MAX_ARROWS - 1)
     }
-    let a = Arrow { id: g.number(), pos, prev: pos, vel, mine, full }
+    let a = Arrow { id: g.number(), pos, prev: pos, vel, mine, full, by: if mine { g.at } else { MAX_PLAYERS } }
     a.point()
     g.arrows.push(a)
     g.sound(SND_BOW, 0, pos)
@@ -159,21 +162,26 @@ priv fn Game.collect(mut g: Game, a: Arrow) -> bool {
 /// Hurt the first body on the way, if any.
 priv fn Game.arrow_hits(mut g: Game, a: Arrow, d: Vec3, reach: f64, speed: f64) -> bool {
     let best = reach
-    let who: Option<u64> = .None
-    let n = if a.mine { g.mobs.len() } else { g.players.len() }
-    for i in 0..n {
-        let b = if a.mine { g.mobs[i].body } else { g.body_of(i) }
-        if if a.mine { g.mobs[i].dying > 0 } else { !g.is_here(i) || g.is_dead(i) } { continue }
-        if ray_box(a.pos, d, Vec3 { x: b.pos.x, y: b.pos.y - 0.1, z: b.pos.z }, b.half + 0.1, b.height + 0.2, best) is .Some(t) {
-            best = t
-            who = .Some(i)
+    let mob: Option<u64> = .None
+    if a.mine {
+        for i in 0..g.mobs.len() {
+            if g.mobs[i].dying > 0 { continue }
+            let b = g.mobs[i].body
+            if ray_box(a.pos, d, Vec3 { x: b.pos.x, y: b.pos.y - 0.1, z: b.pos.z }, b.half + 0.1, b.height + 0.2, best) is .Some(t) {
+                best = t
+                mob = .Some(i)
+            }
         }
     }
-    let .Some(i) = who else { return false }
+    let foe = g.struck(a.by, a.pos, d, 0.1, best)
+    if mob is .None && foe is .None { return false }
     if a.egg { return true }
     let hurt = (speed * 2.0).ceil()
     if a.full { hurt += g.rng.below(hurt.to_u32() / 2 + 2).to_f64() }
-    if a.mine {
+    if foe is .Some(f) {
+        g.focus(f.0)
+        g.take_hit(hurt, .Some(a.pos))
+    } else if mob is .Some(i) {
         let m = g.mobs[i]
         if m.hurt == 0 {
             m.body.vel = knock(m.body.vel, a.pos, m.body.pos, m.body.on_ground)
@@ -182,9 +190,6 @@ priv fn Game.arrow_hits(mut g: Game, a: Arrow, d: Vec3, reach: f64, speed: f64) 
         }
         g.damage_mob(i, hurt)
         g.sound(SND_HIT, 0, m.body.pos)
-    } else {
-        g.focus(i)
-        g.take_hit(hurt, .Some(a.pos))
     }
     true
 }

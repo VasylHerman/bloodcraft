@@ -18,7 +18,9 @@ the server are our own design and claim no likeness.
 | Pickup | an item goes to one player only | recalled | nobody is walled in and pickups go to one |
 | Sound | heard from where each player stands and looks | recalled | each player hears from where they stand |
 | Leaving | the held item goes back to the inventory | guess | leaving frees the place and drops nothing held |
-| Hurting players | off: clicks pass through other players | our own choice | - |
+| Hitting players | as hitting a mob: weapon, charge, criticals, reach, knockback; armour softens it, a hit wakes a sleeper | recalled | players fight |
+| Arrows | hit other players, never the one who shot them | recalled / our own | arrows hit other players |
+| Eggs | break on a player and do no harm | recalled | arrows hit other players |
 
 | Looks | armour, the item in hand and lying in bed show on other players | recalled | guests see gear and sleepers |
 | Skin | normal or emo, picked in the settings and kept by the browser; a change shows to the others at once, armour goes on top | our own choice | a skin changes the body and keeps the armour, tests/together.mjs |
