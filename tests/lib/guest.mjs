@@ -24,7 +24,7 @@ export async function startServer(env = {}) {
 export const newKey = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex')
 
 export async function join(server, world, { name = 'Tester', key = newKey(), radius = 3, v = version } = {}) {
-  const g = { key, name, buttons: 0, pressed: 0, yaw: 0, pitch: 0, selected: 0, seq: 0, names: [], chat: [], voice: [], events: [], ended: null, downs: 0, maxOff: 0, off: [] }
+  const g = { key, name, buttons: 0, pressed: 0, yaw: 0, pitch: 0, selected: 0, seq: 0, names: [], chat: [], voice: [], places: null, at: null, events: [], ended: null, downs: 0, maxOff: 0, off: [] }
   const net = g.net = createNet({ url: server.url.replace('http', 'ws') + '/api/play', hello: { v, world, key, name }, onDown: () => { g.downs++ }, onEnd: (why) => { g.ended = why } })
   const w = g.w = open(module), e = w.e, at = w.alloc(8), cells = w.alloc(32768), enc = w.alloc(34825), st = w.alloc(32768 * 4), view = w.alloc(96), hud = w.alloc(416), boxes = w.alloc(512 * 64), ev = w.alloc(1024), fr = w.alloc(256)
   let first; const ready = new Promise(ok => { first = ok })
@@ -38,6 +38,8 @@ export async function join(server, world, { name = 'Tester', key = newKey(), rad
     names(n) { g.names = n },
     chat(text) { g.chat.push(text) },
     voice(m) { g.voice.push(m) },
+    places(v) { g.places = v },
+    where(v) { g.at = v },
     state(d) {
       const a = eye(); w.view('u32', st, d.length).set(d)
       if (!e.bc_apply(g.h, st, d.length)) throw Error('a state was refused')

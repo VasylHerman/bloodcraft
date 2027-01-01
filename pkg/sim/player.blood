@@ -286,11 +286,15 @@ pub fn knock(v: Vec3, from: Vec3, at: Vec3, ground: bool) -> Vec3 {
     Vec3 { x: v.x / 2.0 + dx / len * 0.4, y: if ground { std.f64.min(0.4, v.y / 2.0 + 0.4) } else { v.y }, z: v.z / 2.0 + dz / len * 0.4 }
 }
 
+/// Above the bed, or the start of the world. Landing finds the ground.
+pub fn Game.home(g: Game) -> Vec3 {
+    if g.me.bed is .Some(c) { Vec3 { x: c.x.to_f64() + 0.5, y: 100.0, z: c.z.to_f64() + 0.5 } } else { Vec3 { x: g.me.spawn.x, y: 100.0, z: g.me.spawn.z } }
+}
+
 pub fn Game.respawn(mut g: Game) {
     if !g.me.dead { return }
     g.me.dead = false
-    let at = if g.me.bed is .Some(c) { Vec3 { x: c.x.to_f64() + 0.5, y: 100.0, z: c.z.to_f64() + 0.5 } } else { Vec3 { x: g.me.spawn.x, y: 100.0, z: g.me.spawn.z } }
-    g.me.body = Body { pos: at, half: HALF, height: TALL }
+    g.me.body = Body { pos: g.home(), half: HALF, height: TALL }
     g.me.landing = true
     g.me.prev = g.me.body.pos
     g.me.health = 20.0

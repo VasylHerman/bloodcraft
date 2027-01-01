@@ -1,21 +1,21 @@
 // Reads chat commands, see docs/spec/chat.md. What they do is decided in pkg/sim/order.blood.
 import { nameOf } from './names.js'
 
-const TIME = 1, ADD_TIME = 2, GIVE = 3, TP = 4, KILL = 5, KILL_MOBS = 6, SUMMON = 7, CLEAR = 8, HEAL = 9, MODE = 10, ALL_NIGHT = 255
+const TIME = 1, ADD_TIME = 2, GIVE = 3, TP = 4, KILL = 5, KILL_MOBS = 6, SUMMON = 7, CLEAR = 8, HEAL = 9, MODE = 10, HOME = 11, ALL_NIGHT = 255
 const plain = (s) => s.toLowerCase().replace(/^minecraft:/, '').replaceAll(' ', '_')
 const ITEMS = new Map(Array.from({ length: 256 }, (_, id) => [plain(nameOf(id)), id]).filter(([n]) => n))
 for (const [other, ours] of Object.entries({ oak_log: 'log', oak_planks: 'planks', oak_door: 'door', oak_leaves: 'leaves', oak_sapling: 'sapling', oak_fence: 'fence', oak_slab: 'wooden_slab', oak_stairs: 'wooden_stairs', oak_fence_gate: 'fence_gate', white_wool: 'wool', white_bed: 'bed', porkchop: 'raw_pork', cooked_porkchop: 'cooked_pork', mutton: 'raw_mutton', chicken: 'raw_chicken', rotten_flesh: 'rotten_meat' })) if (ITEMS.has(ours)) ITEMS.set(other, ITEMS.get(ours))
 const MOBS = new Map(Object.entries({ pig: 0, zombie: 1, sheep: 2, skeleton: 4, spider: 5, chicken: 6 }))
 const TIMES = new Map(Object.entries({ day: 1000, noon: 6000, night: 13000, midnight: 18000 }))
 const USAGE = {
-  clear: '/clear [who]', gamemode: '/gamemode creative or survival [who]', give: '/give [who] item [count]', heal: '/heal [who]', help: '/help', kill: '/kill [who, a mob or mobs]', list: '/list', say: '/say text', seed: '/seed',
+  clear: '/clear [who]', gamemode: '/gamemode creative or survival [who]', give: '/give [who] item [count]', heal: '/heal [who]', help: '/help', home: '/home [who]', kill: '/kill [who, a mob or mobs]', list: '/list', say: '/say text', seed: '/seed',
   summon: '/summon mob [x y z]', time: '/time set day, noon, night, midnight or 0-23999 · /time add ticks · /time query', tp: '/tp [who] x y z · /tp [who] other',
 }
 class Refused extends Error {}
 const no = (why) => { throw new Refused(why) }
 const whole = (s) => /^\d{1,7}$/.test(s) ? Number(s) : null
 
-/// `world`: seed, names by place, me, order(kind, who, id, n, x, y, z), where(place) → [x, y, z, dead, time].
+/// `world`: seed, names by place, me, order(kind, who, id, n, x, y, z), where(place) → [x, y, z, dead, time, ground].
 /// Returns the answer, and whether something was changed that others should hear of.
 export function run(text, world) {
   try {
@@ -93,6 +93,7 @@ const DO = {
     if (n < 0) usage()
     return each(only(words, w, usage), w, i => w.order(MODE, i, 0, n, 0, 0, 0), (p) => `${p}: ${n ? 'creative mode. Press jump twice to fly.' : 'survival mode.'}`, 'That did not work.')
   },
+  home: (words, w, usage) => each(only(words, w, usage), w, i => w.order(HOME, i, 0, 0, 0, 0, 0), (p) => `Took ${p} home.`, 'The dead go home by respawning.'),
   heal: (words, w, usage) => each(only(words, w, usage), w, i => w.order(HEAL, i, 0, 0, 0, 0, 0), (p) => `Healed ${p}.`, 'The dead cannot be healed.'),
 }
 
@@ -102,10 +103,18 @@ export function complete(text, names) {
   const words = text.slice(1).split(' '), last = plain(words.at(-1)), [name] = words, people = [...names.filter(n => n && !n.includes(' ')), '@s', '@a'], n = words.length
   const options = n === 1 ? Object.keys(USAGE) : name === 'time' ? (n === 2 ? ['set', 'add', 'query'] : n === 3 && words[1] === 'set' ? [...TIMES.keys()] : [])
     : name === 'give' ? (n === 2 ? [...ITEMS.keys(), ...people] : n === 3 ? [...ITEMS.keys()] : []) : name === 'summon' ? (n === 2 ? [...MOBS.keys()] : [])
-      : name === 'gamemode' ? (n === 2 ? ['creative', 'survival'] : n === 3 ? people : []) : name === 'kill' ? (n === 2 ? ['mobs', ...MOBS.keys(), ...people] : []) : ['tp', 'clear', 'heal'].includes(name) && n < 4 ? people : []
+      : name === 'gamemode' ? (n === 2 ? ['creative', 'survival'] : n === 3 ? people : []) : name === 'kill' ? (n === 2 ? ['mobs', ...MOBS.keys(), ...people] : []) : ['tp', 'clear', 'heal', 'home'].includes(name) && n < 4 ? people : []
   return options.filter(o => o.toLowerCase().startsWith(last)).sort()
 }
 
 export const LONGEST = 200
 /// Takes out what could disturb the page or the reader.
 export const tidy = (text) => String(text ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, LONGEST)
+
+export const FULL = 'There are 30 places already. Remove one first.'
+/// The list with `name` added at `at`, as `where` gives it; null if it is full, the same list without a name.
+export function addPlace(list, name, at) {
+  const text = [...tidy(name)].slice(0, 24).join('').trim()
+  if (!text) return list
+  return list.length >= 30 ? null : [...list, { id: Math.max(0, ...list.map(p => p.id)) + 1, name: text, x: at[0], y: at[5], z: at[2] }]
+}

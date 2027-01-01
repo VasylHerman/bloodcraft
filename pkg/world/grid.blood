@@ -157,6 +157,36 @@ pub fn Grid.get(g: Grid, x: i32, y: i32, z: i32) -> u8 {
     g.blocks[g.index(x, y, z)]
 }
 
+/// Height of the topmost block that shows on a map.
+priv fn Grid.top(g: Grid, x: i32, z: i32) -> i32 {
+    let y = H - 1
+    while y > 0 {
+        let b = g.get(x, y, z)
+        if b != core.block.AIR && core.block.flags(b) & core.block.CROSS == 0 && b != core.block.TORCH && !core.block.is_wall_torch(b) && !core.block.is_ladder(b) { return y }
+        y -= 1
+    }
+    0
+}
+
+/// A loaded chunk from above, as `z << 4 | x`: top tile, and `<< 8` whether it is lower than (0),
+/// level with (1) or higher than (2) the block to the north.
+pub fn Grid.survey(g: Grid, cx: i32, cz: i32, mut out: [u32]) -> bool {
+    if !g.is_loaded(cx, cz) { return false }
+    let north = g.is_loaded(cx, cz - 1)
+    for i in 0..16i32 {
+        let x = cx * 16 + i
+        let was = if north { g.top(x, cz * 16 - 1) } else { g.top(x, cz * 16) }
+        for j in 0..16i32 {
+            let z = cz * 16 + j
+            let y = g.top(x, z)
+            let shade: u32 = if y < was { 0 } else if y == was { 1 } else { 2 }
+            out[(j * 16 + i).to_u64()] = core.block.texture(g.get(x, y, z), 3) | (shade << 8)
+            was = y
+        }
+    }
+    true
+}
+
 /// `sky << 4 | block` light.
 @inline
 pub fn Grid.light_at(g: Grid, x: i32, y: i32, z: i32) -> u32 {

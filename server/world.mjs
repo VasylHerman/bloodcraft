@@ -1,6 +1,6 @@
 // One shared world: a private wasm instance, its players, and what still has to reach the store.
 import { open } from '../web/wasm.js'
-import { run } from '../web/commands.js'
+import { run, addPlace, FULL } from '../web/commands.js'
 
 export const RADIUS = 4, PLAYERS = 4
 const SAVE = 49152, ENCODED = 34825, STATE = 32768, PLAYER = 114, CHUNK = 32768
@@ -11,6 +11,7 @@ export class World {
   static async open(module, store, row, log) {
     const w = new World(module, store, row, log)
     for (const [cx, cz] of await store.changed(row.id)) w.changed.add(keyOf(cx, cz))
+    w.places = await store.places(row.id)
     if (row.state) {
       w.w.view('u8', w.saveBuf, row.state.length).set(row.state)
       if (row.state.length % 4 || !w.e.bc_load(w.h, w.saveBuf, row.state.length / 4)) throw Error(`world ${row.id}: the save is unreadable`)
@@ -20,8 +21,8 @@ export class World {
 
   constructor(module, store, row, log) {
     const w = this.w = open(module), e = this.e = w.e
-    Object.assign(this, { store, id: row.id, seed: row.seed, land: row.land, log, players: new Map(), changed: new Set(), staged: new Map(), known: new Map(), reading: new Set(), copies: new Set(), ticks: [], loads: [], saving: null, savedAt: Date.now(), failed: null, saveError: null })
-    this.at = w.alloc(8); this.cells = w.alloc(CHUNK); this.enc = w.alloc(ENCODED); this.saveBuf = w.alloc(SAVE * 4); this.state = w.alloc(STATE * 4); this.spot = w.alloc(40)
+    Object.assign(this, { store, id: row.id, seed: row.seed, land: row.land, log, players: new Map(), changed: new Set(), staged: new Map(), known: new Map(), reading: new Set(), copies: new Set(), ticks: [], loads: [], saving: null, savedAt: Date.now(), failed: null, saveError: null, places: [], moved: false })
+    this.at = w.alloc(8); this.cells = w.alloc(CHUNK); this.enc = w.alloc(ENCODED); this.saveBuf = w.alloc(SAVE * 4); this.state = w.alloc(STATE * 4); this.spot = w.alloc(48)
     this.h = e.bc_open(row.seed, row.land, RADIUS)
   }
 
@@ -35,7 +36,7 @@ export class World {
     Object.assign(peer, { place: i, queue: [], inputs: 0, allow: 5, idle: 0, seq: 0, yaw: 0, pitch: 0 })
     this.players.set(i, peer)
     peer.send(JSON.stringify({ t: 'welcome', seed: this.seed, land: this.land, you: i, voice: peer.canTalk, changed: [...this.changed].flatMap(k => k.split(',').map(Number)) }))
-    this.names()
+    this.names(); peer.send(JSON.stringify({ t: 'places', places: this.places }))
     peer.dead = this.where(i)[3]
     this.tell(`${peer.name} joined.`)
     return i
@@ -54,7 +55,24 @@ export class World {
   dress(peer, skin) { if (skin !== peer.skin && (skin === 0 || skin === 1)) { peer.skin = skin; this.names() } }
 
   tell(text, except) { for (const p of this.players.values()) if (p !== except) p.send(JSON.stringify({ t: 'chat', text })) }
-  where(i) { this.e.bc_where(this.h, i, this.spot, 5); return [...this.w.view('f64', this.spot, 5)] }
+  where(i) { this.e.bc_where(this.h, i, this.spot, 6); return [...this.w.view('f64', this.spot, 6)] }
+
+  // for the map
+  positions(peer) { peer.send(JSON.stringify({ t: 'where', at: Array.from({ length: PLAYERS }, (_, i) => { if (!this.players.has(i)) return null; const [x, , z] = this.where(i); return [x, z] }) })) }
+  place(peer, name) {
+    const list = addPlace(this.places, name, this.where(peer.place))
+    if (!list) return peer.send(JSON.stringify({ t: 'chat', text: FULL }))
+    if (list !== this.places) this.mark(list, `${peer.name} named a place: ${list.at(-1).name}.`)
+  }
+  forget(peer, id) {
+    const p = this.places.find(p => p.id === id)
+    if (p) this.mark(this.places.filter(x => x !== p), `${peer.name} removed the place ${p.name}.`)
+  }
+  mark(places, text) {
+    this.places = places; this.moved = true
+    for (const p of this.players.values()) p.send(JSON.stringify({ t: 'places', places }))
+    this.tell(text)
+  }
 
   // Commands wait for the next tick, like clicks.
   chat(peer, text) {
@@ -93,7 +111,7 @@ export class World {
     const state = await this.store.player(this.id, key)
     if (state && !this.known.has(key)) this.known.set(key, { state })
   }
-  get unsaved() { return this.staged.size + [...this.known.values()].filter(p => p.stale).length }
+  get unsaved() { return this.staged.size + [...this.known.values()].filter(p => p.stale).length + (this.moved ? 1 : 0) }
 
   // After a trap the instance is worthless: everybody reconnects to the last save.
   guard(f) {
@@ -232,15 +250,17 @@ export class World {
       state = this.w.view('u8', this.saveBuf, this.e.bc_save(this.h, this.saveBuf, SAVE) * 4).slice()
     })
     if (!state) return false
+    const places = this.moved ? this.places : null
     const chunks = [...this.staged], players = [...this.known].filter(([, p]) => p.stale)
     try {
-      await this.store.commit(this.id, state, chunks.map(([k, bytes]) => [...k.split(',').map(Number), bytes]), players.map(([key, p]) => ({ key, name: p.name, state: p.state })))
+      await this.store.commit(this.id, state, chunks.map(([k, bytes]) => [...k.split(',').map(Number), bytes]), players.map(([key, p]) => ({ key, name: p.name, state: p.state })), places)
     } catch (err) {
       if (!this.saveError) this.log(`world ${this.id}: saving failed, will retry: ${err.message}`)
       this.saveError = err.message; return false
     }
     for (const [k, b] of chunks) if (this.staged.get(k) === b) this.staged.delete(k)
     for (const [, p] of players) p.stale = false
+    if (places === this.places) this.moved = false
     this.saveError = null; this.savedAt = Date.now()
     return true
   }

@@ -16,7 +16,7 @@ export function createInput({ canvas, touch, settings, active, on, talk }) {
 
   addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return
-    if (e.code === 'KeyE' || e.code === 'Escape') { if (!e.repeat && on(e.code)) e.preventDefault(); return }
+    if (e.code === 'KeyE' || e.code === 'Escape' || (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey)) { if (!e.repeat && on(e.code)) e.preventDefault(); return }
     if (!active()) return
     if (!e.repeat && !e.ctrlKey && !e.metaKey && (e.code === 'KeyT' || e.key === '/')) { if (on(e.key === '/' ? 'Command' : 'Chat')) e.preventDefault(); return }
     const b = KEYS[e.code]

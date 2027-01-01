@@ -24,12 +24,14 @@ try {
   a.pitch = -1.5; a.buttons = 128
   const [x, y, z] = a.eye().map(Math.floor), floor = y - 2
   await until('digging', () => a.block(x, floor, z) === 0, 12000); a.buttons = 0; await sleep(1500)
-  const had = a.slot(0), hp = a.hud()[0]
+  a.net.tell({ t: 'place', name: 'One' }); a.net.tell({ t: 'place', name: 'Two' }); await until('places', () => a.places?.length === 2); a.net.tell({ t: 'forget', id: 1 }); await until('one left', () => a.places.length === 1); await sleep(1000)
+  const two = a.places, had = a.slot(0), hp = a.hud()[0]
   await s.stop(); await until('drop noticed', () => a.downs); a.leave()
 
   s = await startServer(env)
   const b = await join(s, world, { key: a.key })
   assert.equal(b.block(x, floor, z), 0); assert.deepEqual(b.slot(0), had); assert.equal(b.hud()[0], hp)
+  await until('places kept', () => b.places); assert.deepEqual(b.places, two); assert.equal(two[0].name, 'Two')
 
   // a file holds every stored chunk, also over several pages of them
   const stored = () => Number(docker('exec', name, 'psql', '-U', 'postgres', '-Atc', 'select count(*) from chunks'))

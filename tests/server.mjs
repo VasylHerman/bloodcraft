@@ -39,15 +39,27 @@ try {
   b.net.chat('/time set day'); a.net.chat('/kill cy'); await heard(b, 'Cy died.'); c.net.act(3, 0, 0); await until('up again', () => c.hud()[5] === 0)
   for (let i = 0; i < 12; i++) b.net.chat(`spam ${i}`); await heard(b, /Too fast/); assert.ok(a.chat.filter(x => /spam/.test(x)).length < 9)
 
+  // places are named, seen and removed by anybody; positions come at any distance
+  const named = (g, n) => until(`${n} places`, () => g.places?.length === n)
+  await named(a, 0); await sleep(3000); b.net.chat('/tp bo ~ ~20 ~'); await sleep(400); b.net.tell({ t: 'place', name: ' Bo\u202e  <b>house</b> and very long words ' })
+  await named(a, 1); await heard(a, 'Bo named a place: Bo <b>house</b> and very.'); const [spot] = a.places; assert.equal(spot.name, 'Bo <b>house</b> and very'); assert.ok(Math.abs(spot.x - b.eye()[0]) < 1)
+  await sleep(2500); assert.ok(Math.abs(spot.y + 1.62 - b.eye()[1]) < 1.1, 'on the ground, not in the air')
+  for (const name of ['', ' \n ', null, {}]) a.net.tell({ t: 'place', name }); for (const id of [99, null, '1']) a.net.tell({ t: 'forget', id })
+  await sleep(2500); assert.ok(a.places.length <= 2)
+  b.net.chat('/heal bo'); b.net.chat('/tp bo 3000 90 3000'); await until('far', () => b.eye()[0] > 2900); a.net.tell({ t: 'where' })
+  await until('positions', () => a.at); assert.ok(a.at[1][0] > 2900 && a.at[1][1] > 2900 && Math.abs(a.at[0][0] - a.eye()[0]) < 1 && a.at[3] === null); assert.equal(a.friends().length, 1)
+  c.net.tell({ t: 'forget', id: spot.id }); await until('removed', () => !a.places.some(p => p.id === spot.id)); await heard(a, `Cy removed the place ${spot.name}.`)
+  b.net.chat('/home'); await until('home', () => b.eye()[0] < 1000 && b.eye()[1] < 99)
+
   // set-up messages for voice reach one player of the same world who turned it on, and nobody else
-  const far = await join(s, await s.create(2), { name: 'Far' }), on = async (g) => { g.net.voice({ t: 'voice', on: true }); return (await until('voice', () => g.voice.find(m => m.me))).me }
+  const far = await join(s, await s.create(2), { name: 'Far' }), on = async (g) => { g.net.tell({ t: 'voice', on: true }); return (await until('voice', () => g.voice.find(m => m.me))).me }
   const ia = await on(a), ib = await on(b), iFar = await on(far); assert.ok(a.canTalk)
   await until('both listed', () => a.voice.at(-1).people?.filter(Boolean).length === 2); assert.deepEqual(far.voice.at(-1).people.filter(Boolean).map(p => p.id), [iFar])
   const got2 = (g) => g.voice.filter(m => m.t === 'signal' || m.t === 'talk')
-  for (const to of [iFar, ia, 0, null, ib]) a.net.voice({ t: 'signal', to, data: 'x' }); a.net.voice({ t: 'signal', to: ib, data: 'x'.repeat(9000) }); a.net.voice({ t: 'signal', to: ib, data: 7 }); c.net.voice({ t: 'signal', to: ib, data: 'sneaky' }); c.net.voice({ t: 'talk', on: true }); a.net.voice({ t: 'talk', on: true })
+  for (const to of [iFar, ia, 0, null, ib]) a.net.tell({ t: 'signal', to, data: 'x' }); a.net.tell({ t: 'signal', to: ib, data: 'x'.repeat(9000) }); a.net.tell({ t: 'signal', to: ib, data: 7 }); c.net.tell({ t: 'signal', to: ib, data: 'sneaky' }); c.net.tell({ t: 'talk', on: true }); a.net.tell({ t: 'talk', on: true })
   await until('talk', () => got2(b).some(m => m.t === 'talk')); await sleep(200)
   assert.deepEqual(got2(b), [{ t: 'signal', from: ia, data: 'x' }, { t: 'talk', from: ia, on: true }]); assert.deepEqual([...got2(a), ...c.voice, ...got2(far)], [])
-  a.net.voice({ t: 'voice', on: false }); await until('off the list', () => b.voice.at(-1).people?.filter(Boolean).length === 1); far.leave()
+  a.net.tell({ t: 'voice', on: false }); await until('off the list', () => b.voice.at(-1).people?.filter(Boolean).length === 1); far.leave()
 
   // the whole world as one player's own
   const file = (world, key) => fetch(`${s.url}/api/file`, { method: 'POST', body: JSON.stringify({ world, key }) })

@@ -104,11 +104,11 @@ const server = Bun.serve({
       if (--p.tokens < 0) return p.close(4004, 'Your browser sent too much.')
       if (typeof m === 'string') {
         if (p.world) {
-          let text = ''; try { const o = JSON.parse(m); if (voice.take(p, o)) return; if (o.t === 'skin') return p.world.dress(p, o.skin); if (o.t === 'chat') text = tidy(o.text) } catch { /* nothing to say */ }
-          if (!text) return
+          let text = '', edit = null; try { const o = JSON.parse(m); if (voice.take(p, o)) return; if (o.t === 'skin') return p.world.dress(p, o.skin); if (o.t === 'where') return p.world.guard(() => p.world.positions(p)); if (o.t === 'chat') text = tidy(o.text); else if (o.t === 'place' || o.t === 'forget') edit = o } catch { /* nothing to say */ }
+          if (!text && !edit) return
           p.talk = Math.min((p.talk ?? 5) + (t - (p.talked ?? t)) / 500, 5); p.talked = t
           if (p.talk < 1) return p.send(JSON.stringify({ t: 'chat', text: 'Too fast. Wait a moment.' }))
-          p.talk--; return p.world.guard(() => p.world.chat(p, text))
+          p.talk--; return p.world.guard(() => !edit ? p.world.chat(p, text) : edit.t === 'place' ? p.world.place(p, edit.name) : p.world.forget(p, edit.id))
         }
         if (p.entering) return p.close(4000, 'This page is out of date. Reload it.')
         p.entering = true

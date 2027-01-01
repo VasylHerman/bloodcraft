@@ -8,8 +8,10 @@ import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 import { createNet } from './net.js'
 import { createVoice } from './voice.js'
+import { createAtlas } from './atlas.js'
+import { createMap } from './map.js'
 import { createChat } from './chat.js'
-import { run, tidy } from './commands.js'
+import { run, tidy, addPlace, FULL } from './commands.js'
 import { pack, unpack, gather } from './backup.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
@@ -144,23 +146,32 @@ async function play(seed, net, me, land) {
   const stream = createStream({ w, h, module, seed, land, renderer, load: async (cx, cz, r) => net ? r === 2 ? net.want(cx, cz) : null : await store?.chunk(seed, cx, cz) ?? null, onError: fail })
 
   let names = [], seq = 0
-  const spot = w.alloc(40), alone = {
+  const spot = w.alloc(48), alone = {
     seed, names: ['You'], me: 0, order: (kind, who, id, n, x, y, z) => e.bc_order(h, kind, who, id, n, x, y, z),
-    where: (i) => { e.bc_where(h, i, spot, 5); return [...w.view('f64', spot, 5)] },
+    where: (i) => { e.bc_where(h, i, spot, 6); return [...w.view('f64', spot, 6)] },
   }
-  const chat = createChat({
-    names: () => net ? names : alone.names,
-    send(line) {
-      const text = tidy(line)
-      if (stopped || !text) return
-      if (net) { if (!net.chat(text)) chat.add('Not sent: there is no connection.'); return }
-      if (text[0] !== '/') return chat.add(`<You> ${text}`)
-      try { const r = run(text, alone); chat.add(r.say ? `<You> ${r.say}` : r.text) } catch (err) { fail(w.trap(err)) }
+  const send = (line) => {
+    const text = tidy(line)
+    if (stopped || !text) return
+    if (net) { if (!net.chat(text)) chat.add('Not sent: there is no connection.'); return }
+    if (text[0] !== '/') return chat.add(`<You> ${text}`)
+    try { const r = run(text, alone); chat.add(r.say ? `<You> ${r.say}` : r.text) } catch (err) { fail(w.trap(err)) }
+  }
+  const chat = createChat({ names: () => net ? names : alone.names, send, onClose() { if (active()) lock() } })
+  const atlas = await createAtlas({ w, h, tiles, radius, id: me?.world ?? String(seed) })
+  let you = 0
+  const map = createMap({
+    atlas, go(line) { shut(); send(line) }, ask: () => net?.tell({ t: 'where' }),
+    name(text) {
+      if (net) { if (!net.up) chat.add('Not added: there is no connection.'); return net.tell({ t: 'place', name: text }) }
+      const r = addPlace(atlas.places, text, alone.where(0)); if (!r) return chat.add(FULL)
+      atlas.setPlaces(r); map.setPlaces(r)
     },
-    onClose() { if (active()) lock() },
+    forget(id) { if (net) return net.tell({ t: 'forget', id }); atlas.setPlaces(atlas.places.filter(p => p.id !== id)); map.setPlaces(atlas.places) },
   })
+  if (!net) map.setPlaces(atlas.places)
   const voice = net && createVoice({
-    on: settings.voice === true, send: net.voice, say: (text) => chat.add(text),
+    on: settings.voice === true, send: net.tell, say: (text) => chat.add(text),
     onChange() {
       const all = voice?.others() ?? [], mine = !!voice?.talking
       $('talk').textContent = [mine && '🎤 You', ...all.map((p, i) => p?.talks && `🔊 ${names[i]}`)].filter(Boolean).join(' · ')
@@ -176,13 +187,13 @@ async function play(seed, net, me, land) {
       welcome(m) {
         const p = w.alloc(m.changed.length * 4 + 4)
         try { w.view('i32', p, m.changed.length).set(m.changed); e.bc_visit(h, p, m.changed.length) } catch (err) { return fail(w.trap(err)) }
-        seq = 0; stream.reset(); $('line').hidden = true; $('voice').hidden = !m.voice; voice.welcome(m.voice)
+        seq = 0; you = m.you; stream.reset(); $('line').hidden = true; $('voice').hidden = !m.voice; voice.welcome(m.voice)
       },
       state(d) {
         if (stopped) return
         try { w.view('u32', words, d.length).set(d); if (!e.bc_apply(h, words, d.length)) throw Error('The server sent something unreadable.') } catch (err) { fail(w.trap(err)) }
       },
-      chat: (text) => chat.add(text), voice: voice.take,
+      chat: (text) => chat.add(text), voice: voice.take, places: map.setPlaces, where: (at) => map.setPeople(at, names, you),
       names(list, skins) { names = list; if (!stopped) skins.forEach((k, i) => e.bc_skin(h, i, k)); $('saved').textContent = `${list.filter(Boolean).length} of 4 players here. The world goes on while this menu is open.` },
     })
     $('link').hidden = false; $('quit').textContent = 'Leave'
@@ -214,14 +225,17 @@ async function play(seed, net, me, land) {
 
   let paused = true, screen = 0, dead = 0
   const touch = matchMedia('(pointer: coarse)').matches || q.has('touch')
-  const active = () => !paused && !screen && !dead && !stopped && !chat.typing()
+  const active = () => !paused && !screen && !dead && !stopped && !chat.typing() && !map.open
   const lock = () => { if (!touch) canvas.requestPointerLock()?.catch?.(() => {}) }
-  const pause = () => { if (paused || stopped) return; chat.close(); paused = true; input.release(); $('menu').hidden = false; document.exitPointerLock?.(); save() }
+  const pause = () => { if (paused || stopped) return; chat.close(); map.hide(); paused = true; input.release(); $('menu').hidden = false; document.exitPointerLock?.(); save() }
   const resume = () => { paused = false; $('menu').hidden = true; audio.start(); if (!screen && !dead) lock() }
+  const look = () => { if (active()) { input.release(); map.show(); document.exitPointerLock?.() } }, shut = () => { if (map.open) { map.hide(); if (active()) lock() } }
   input = createInput({
     canvas, touch: $('touch'), settings, active, talk: (v) => voice?.talk(v),
     on: (k) => {
       if (stopped || dead) return false
+      if (map.open) { shut(); return true }
+      if (k === 'KeyM') { if (!active()) return false; look(); return true }
       if (k === 'Throw' || k === 'ThrowAll') act(4, k === 'Throw' ? 0 : 1, 0)
       else if (k === 'Chat' || k === 'Command') { input.release(); chat.open(k === 'Chat' ? '' : '/') }
       else if (screen) act(2, 0, 0)
@@ -233,9 +247,10 @@ async function play(seed, net, me, land) {
   if (player) { input.state.yaw = player.yaw; input.state.pitch = player.pitch; input.state.selected = player.selected }
   $('resume').onclick = resume
   $('respawn').onclick = () => { act(3, 0, 0); lock() }
-  $('quit').onclick = async () => { net?.close(); await save(); location.href = location.pathname }
+  $('quit').onclick = async () => { net?.close(); await Promise.all([save(), atlas.save()]); location.href = location.pathname }
   $('t-bag').onclick = () => { if (active()) act(1, 0, 0) }
   $('t-menu').onclick = pause
+  $('t-map').onclick = look; $('m-shut').onclick = shut
   $('t-chat').onclick = () => { if (active()) { input.release(); chat.open() } }
   $('full').hidden = !document.fullscreenEnabled // iPhone has none
   $('full').onclick = async () => {
@@ -250,7 +265,7 @@ async function play(seed, net, me, land) {
   ui.bar.addEventListener('pointerdown', (ev) => { const s = ev.target.closest('[data-pick]'); if (s) input.state.selected = Number(s.dataset.pick) })
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) return; if (chat.typing()) chat.close(); else if (active()) pause() })
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); save() } })
-  addEventListener('pagehide', () => save())
+  addEventListener('pagehide', () => { save(); atlas.save() })
   $('resume').hidden = $('quit').hidden = $('hud').hidden = $('menu').hidden = false; $('touch').hidden = !touch
 
   const perf = window.perf = { frames: [], gaps: [], ticks: [], tickMax: 0, saves: 0, saveMs: 0, stream: stream.stats, gl: renderer.stats, start: performance.now(), memory: () => e.memory.buffer.byteLength, audio: audio.state }
@@ -273,7 +288,9 @@ async function play(seed, net, me, land) {
     try { await store.commit(seed, land, { words, yaw, pitch, selected }); perf.saves++; $('saved').textContent = `Saved at ${new Date().toLocaleTimeString()}` }
     catch (err) { console.warn('save failed:', err); $('saved').textContent = `Save failed: ${err.message}` }
   }
-  setInterval(() => { if (!paused) save() }, 10000)
+  setInterval(() => { if (!paused) save(); atlas.save() }, 10000)
+  let here = null
+  setInterval(() => { if (here && !stopped) try { atlas.scan(...here) } catch (err) { fail(w.trap(err)) } }, 250)
 
   const len = { hud: HUD } // shrunk by the trap test
   const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t)
@@ -304,7 +321,7 @@ async function play(seed, net, me, land) {
       const v = w.view('f64', view, 12).slice(), u = w.view('u32', hud, HUD).slice()
       const was = screen || dead
       screen = u[4]; dead = u[5]
-      if (ui.show(u, v)) { input.release(); chat.close(); if (screen || dead) document.exitPointerLock?.(); else if (was && !paused) lock() }
+      if (ui.show(u, v)) { input.release(); chat.close(); map.hide(); if (screen || dead) document.exitPointerLock?.(); else if (was && !paused) lock() }
 
       const day = 1 - v[3] / 11, wet = v[5]
       open_ += (Math.min(1, v[6] / 7) - open_) * Math.min(1, dt / 300)
@@ -319,6 +336,7 @@ async function play(seed, net, me, land) {
         target: u[10] ? [u[11] | 0, u[12] | 0, u[13] | 0, u[10]] : null, boxes: w.view('f32', boxes, n * 16), boxCount: n,
       })
       if (net) label(acc / TICK)
+      here = [Math.floor(v[0]), Math.floor(v[2])]; map.draw(v[0], v[2], s.yaw)
     } catch (err) { return fail(w.trap(err)) }
     keep(perf.frames, performance.now() - t0); keep(perf.gaps, dt)
     if (stream.stats.gens > 4 && stream.stats.pending === 0) document.body.dataset.ready ??= String(performance.now() - perf.start)
@@ -326,7 +344,7 @@ async function play(seed, net, me, land) {
   }
   // tests and benchmarks drive the same instance
   let shown = 0
-  if (q.has('debug')) window.game = { w, h, boxPtr: boxes, boxes: () => shown, input: input.state, save, resume, hud: () => w.view('u32', hud, HUD).slice(), view: () => w.view('f64', view, 12).slice(), saveBuf, SAVE, len, net, voice, names: () => names }
+  if (q.has('debug')) window.game = { w, h, boxPtr: boxes, boxes: () => shown, input: input.state, save, resume, hud: () => w.view('u32', hud, HUD).slice(), view: () => w.view('f64', view, 12).slice(), saveBuf, SAVE, len, net, voice, atlas, map, names: () => names }
   if (net) resume()
   requestAnimationFrame(frame)
 }

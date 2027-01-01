@@ -123,7 +123,7 @@ pub fn bc_order(h: u64, kind: u32, who: u32, id: u32, n: u32, x: f64, y: f64, z:
     g.order(kind, who.to_u64(), id, n, sim.Vec3 { x, y, z })
 }
 
-/// Position of player `i`, whether they are dead, and the time of day. False if they are not here.
+/// Position of player `i`, whether they are dead, the time of day, and the ground below. False if they are not here.
 @export("bc_where")
 pub fn bc_where(h: u64, i: u32, mut out: [f64]) -> bool {
     let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return false }
@@ -136,7 +136,16 @@ pub fn bc_where(h: u64, i: u32, mut out: [f64]) -> bool {
     out[2] = p.z
     out[3] = if g.is_dead(k) { 1.0 } else { 0.0 }
     out[4] = (g.time % sim.DAY).to_f64()
+    out[5] = g.ground_below(p)
     true
+}
+
+/// A loaded chunk from above, see `Grid.survey`. False if it is not loaded.
+@export("bc_map")
+pub fn bc_map(h: u64, cx: i32, cz: i32, mut out: [u32]) -> bool {
+    let .Some(g) = std.hot.try_box_take<sim.Game>(h) else { return false }
+    defer { std.hot.box_put<sim.Game>(h, move g) }
+    g.grid.survey(cx, cz, mut out)
 }
 
 /// Snapshot for one frame, `t` of the way into the tick. Returns the number of boxes.

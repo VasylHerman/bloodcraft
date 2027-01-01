@@ -36,3 +36,25 @@ test "orders obey the rules" {
     for kind in [ORDER_KILL, ORDER_TP, ORDER_HEAL] { assert say(mut g, kind, 0, 0) == -1 }
     assert say(mut g, ORDER_GIVE, i, 1) == -1 && g.order(ORDER_HEAL, 3, 0, 0, Vec3 {}) == -1 && say(mut g, 77, 0, 0) == -1
 }
+
+test "going home" {
+    let g = arena()
+    let start = g.me.spawn
+    g.me.health = 7.0
+    assert say(mut g, ORDER_TP, 0, 0) == 1 && say(mut g, ORDER_HOME, 0, 0) == 1
+    assert g.me.landing && g.me.body.pos.x == start.x && g.me.body.pos.z == start.z && g.me.health == 7.0
+    g.me.bed = .Some(Cell { x: 21, y: 11, z: 22 })
+    assert say(mut g, ORDER_HOME, 0, 0) == 1 && g.me.body.pos.x == 21.5 && g.me.body.pos.z == 22.5
+    g.me.dead = true
+    assert say(mut g, ORDER_HOME, 0, 0) == -1
+}
+
+test "the ground below" {
+    let g = arena()
+    for y in [11.0f64, 11.4, 60.3] { assert g.ground_below(Vec3 { x: 30.5, y, z: 30.5 }) == 11.0 }
+    put_block(mut g, 30, 11, 30, core.block.FENCE)
+    assert g.ground_below(Vec3 { x: 30.5, y: 60.3, z: 30.5 }) == 13.0
+    put_block(mut g, 30, 20, 30, core.block.WATER)
+    assert g.ground_below(Vec3 { x: 30.5, y: 60.3, z: 30.5 }) == 21.0
+    assert g.ground_below(Vec3 { x: 90000.5, y: 60.3, z: 30.5 }) == 60.3
+}

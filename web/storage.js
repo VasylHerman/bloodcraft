@@ -1,5 +1,5 @@
 // IndexedDB saves. The player and the edited chunks go in one transaction.
-const done = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+export const done = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
 
 export async function openStorage() {
   const r = indexedDB.open('bloodcraft', 1)

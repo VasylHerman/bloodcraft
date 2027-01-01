@@ -28,7 +28,7 @@ export function createNet({ url, hello, onDown = () => {}, onEnd }) {
   function take(data) {
     if (typeof data === 'string') {
       const m = JSON.parse(data)
-      if (m.t === 'welcome') { up = true; tries = 0; stats.joins++; wants.clear(); on.welcome(m) } else if (m.t === 'names') on.names(m.names, m.skins); else if (m.t === 'chat') on.chat(m.text); else on.voice?.(m)
+      if (m.t === 'welcome') { up = true; tries = 0; stats.joins++; wants.clear(); on.welcome(m) } else if (m.t === 'names') on.names(m.names, m.skins); else if (m.t === 'chat') on.chat(m.text); else if (m.t === 'places') on.places?.(m.places); else if (m.t === 'where') on.where?.(m.at); else on.voice?.(m)
       return
     }
     const d = new Uint32Array(data)
@@ -53,7 +53,8 @@ export function createNet({ url, hello, onDown = () => {}, onEnd }) {
     chat(text) { if (!up || ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'chat', text })); return true },
     // kept in hello for the next connection
     skin(n) { hello.skin = n; if (up && ws?.readyState === 1) ws.send(JSON.stringify({ t: 'skin', skin: n })) },
-    voice(m) { if (up && ws?.readyState === 1) ws.send(JSON.stringify(m)) },
+    // voice and map messages
+    tell(m) { if (up && ws?.readyState === 1) ws.send(JSON.stringify(m)) },
     act: (kind, a, b) => send(new Uint32Array([2, kind, a, b])),
     want: (cx, cz) => new Promise((ok) => { wants.set(`${cx},${cz}`, ok); if (up) ws.send(new Int32Array([3, cx, cz])) }),
     close() { over = true; clearInterval(watch); clearTimeout(timer); ws?.close(1000) },

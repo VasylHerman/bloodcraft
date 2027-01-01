@@ -16,7 +16,13 @@
 <div id="touch" hidden>
   <div id="stick"><i></i></div>
   <div id="acts"><button id="t-talk" hidden>Talk</button><button data-bit="attack">Dig</button><button data-bit="use">Use</button><button data-bit="sneak">Sneak</button><button data-bit="jump">Jump</button></div>
-  <div id="tools"><button id="t-chat">Chat</button><button id="t-bag">Bag</button><button id="t-menu">Menu</button></div>
+  <div id="tools"><button id="t-map">Map</button><button id="t-chat">Chat</button><button id="t-bag">Bag</button><button id="t-menu">Menu</button></div>
+</div>
+<div id="map" hidden>
+  <canvas></canvas>
+  <div id="m-zoom"><button id="m-in" aria-label="Closer">+</button><button id="m-out" aria-label="Further">−</button><button id="m-me">Me</button></div>
+  <div id="m-side"><h2>Map <button id="m-shut">Close</button></h2><button id="m-home">Home</button><div id="m-list"></div>
+    <form id="m-add"><input id="m-name" maxlength="24" autocomplete="off" enterkeyhint="done" placeholder="Name this place"><button>Add</button></form></div>
 </div>
 <div id="chat"><div></div><form hidden><input autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Chat"></form></div>
 <div id="line" hidden></div>
@@ -39,7 +45,7 @@
     <label>Skin others see <select id="s-skin"><option value="0">Normal</option><option value="1">Emo</option></select></label>
     <div id="voice" hidden><label><input type="checkbox" id="s-voice"> Voice chat (hold V or Talk)</label><div id="mutes"></div></div>
   </fieldset>
-  <p class="keys">WASD move · Space jump · Shift sneak · double W or R sprint · mouse left dig/hit, right use/place · E inventory · Q throw · T chat · / command · 1–9 or wheel select · Esc menu</p>
+  <p class="keys">WASD move · Space jump · Shift sneak · double W or R sprint · mouse left dig/hit, right use/place · E inventory · Q throw · M map · T chat · / command · 1–9 or wheel select · Esc menu</p>
   <p id="saved"></p><button id="quit" hidden>Save and leave</button>
 </div></div>
 <div id="error" class="cover" hidden><div class="card"><h1>The game stopped</h1><p id="message"></p><p id="kept">Your last save is untouched.</p><button id="again" onclick="location.reload()">Load last save</button></div></div>

@@ -7,7 +7,7 @@ import { module } from './lib/guest.mjs'
 const saved = { state: null, chunks: new Map(), players: new Map() }, row = () => ({ id: 1, seed: 1, state: saved.state })
 const store = {
   changed: async () => [...saved.chunks.keys()].map(k => k.split(',').map(Number)), chunk: async (_, x, z) => saved.chunks.get(`${x},${z}`), player: async (_, k) => saved.players.get(k) ?? null,
-  commit: async (_, state, chunks, players) => { saved.state = state; for (const [x, z, b] of chunks) saved.chunks.set(`${x},${z}`, b); for (const p of players) saved.players.set(p.key, p.state) },
+  places: async () => [], commit: async (_, state, chunks, players) => { saved.state = state; for (const [x, z, b] of chunks) saved.chunks.set(`${x},${z}`, b); for (const p of players) saved.players.set(p.key, p.state) },
 }
 const logs = [], start = () => World.open(module, store, row(), (m) => logs.push(m))
 

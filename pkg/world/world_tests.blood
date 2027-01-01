@@ -268,3 +268,17 @@ test "a pool holds chunks far apart and reuses its slots" {
         }
     }
 }
+
+test "the map shows the top of the land" {
+    let g = flat_world(40)
+    let m: [u32; 256] = [0; 256]
+    let level = core.block.texture(core.block.STONE, 3) | 256
+    assert !g.survey(7, 7, mut m) && g.survey(1, 1, mut m)
+    for v in m { assert v == level }
+    let _ = g.set(18, 50, 20, core.block.PLANKS)
+    let _ = g.set(19, 41, 20, core.block.TORCH)
+    let _ = g.set(17, 41, 15, core.block.WOOL)
+    assert g.survey(1, 1, mut m)
+    assert m[4 * 16 + 2] == core.block.texture(core.block.PLANKS, 3) | 512 && m[5 * 16 + 2] == level - 256
+    assert m[4 * 16 + 3] == level && m[1] == level - 256 && m[0] == level
+}
