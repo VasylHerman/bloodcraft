@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { startServer, join, until, sleep, newKey } from './lib/guest.mjs'
 import { gather } from '../web/backup.js'
 
-const s = await startServer({ MEMORY: '1' })
+const s = await startServer({ MEMORY: '1', VOICE_DIRECT: '1' })
 try {
   const world = await s.create(1)
   assert.match(world, /^[\w-]{22}$/)
@@ -39,6 +39,16 @@ try {
   c.net.chat('/nonsense'); await heard(c, /no command \/nonsense/); c.net.chat('/give bo zzz'); await heard(c, /no item called zzz/); c.net.chat('/constructor'); await heard(c, /no command \/constructor/)
   b.net.chat('/time set day'); a.net.chat('/kill cy'); await heard(b, 'Cy died.'); c.net.act(3, 0, 0); await until('up again', () => c.hud()[5] === 0)
   for (let i = 0; i < 12; i++) b.net.chat(`spam ${i}`); await heard(b, /Too fast/); assert.ok(a.chat.filter(x => /spam/.test(x)).length < 9)
+
+  // set-up messages for voice reach one player of the same world who turned it on, and nobody else
+  const far = await join(s, await s.create(2), { name: 'Far' }), on = async (g) => { g.net.voice({ t: 'voice', on: true }); return (await until('voice', () => g.voice.find(m => m.me))).me }
+  const ia = await on(a), ib = await on(b), iFar = await on(far); assert.ok(a.canTalk)
+  await until('both listed', () => a.voice.at(-1).people?.filter(Boolean).length === 2); assert.deepEqual(far.voice.at(-1).people.filter(Boolean).map(p => p.id), [iFar])
+  const got2 = (g) => g.voice.filter(m => m.t === 'signal' || m.t === 'talk')
+  for (const to of [iFar, ia, 0, null, ib]) a.net.voice({ t: 'signal', to, data: 'x' }); a.net.voice({ t: 'signal', to: ib, data: 'x'.repeat(9000) }); a.net.voice({ t: 'signal', to: ib, data: 7 }); c.net.voice({ t: 'signal', to: ib, data: 'sneaky' }); c.net.voice({ t: 'talk', on: true }); a.net.voice({ t: 'talk', on: true })
+  await until('talk', () => got2(b).some(m => m.t === 'talk')); await sleep(200)
+  assert.deepEqual(got2(b), [{ t: 'signal', from: ia, data: 'x' }, { t: 'talk', from: ia, on: true }]); assert.deepEqual([...got2(a), ...c.voice, ...got2(far)], [])
+  a.net.voice({ t: 'voice', on: false }); await until('off the list', () => b.voice.at(-1).people?.filter(Boolean).length === 1); far.leave()
 
   // the whole world as one player's own
   const file = (world, key) => fetch(`${s.url}/api/file`, { method: 'POST', body: JSON.stringify({ world, key }) })

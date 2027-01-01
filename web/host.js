@@ -7,13 +7,14 @@ import { createAudio } from './audio.js'
 import { openStorage } from './storage.js'
 import { createUi } from './ui.js'
 import { createNet } from './net.js'
+import { createVoice } from './voice.js'
 import { createChat } from './chat.js'
 import { run, tidy } from './commands.js'
 import { pack, unpack, gather } from './backup.js'
 
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search)
 const TICK = 50, HUD = 104, BOXES = 1024, SAVE = 49152, ENCODED = 34825
-const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6, skin: 0, name: '', hop: matchMedia('(pointer: coarse)').matches }
+const settings = { radius: 8, fov: 70, sensitivity: 1, volume: 0.6, skin: 0, voice: false, name: '', hop: matchMedia('(pointer: coarse)').matches }
 try { Object.assign(settings, JSON.parse(localStorage.getItem('bloodcraft') ?? '{}')) } catch { /* unreadable settings */ }
 const radius = Math.max(3, Math.min(12, Math.round(Number(q.get('rd') ?? settings.radius)) || 8))
 const audio = createAudio(); audio.setVolume(settings.volume)
@@ -158,19 +159,30 @@ async function play(seed, net, me, land) {
     },
     onClose() { if (active()) lock() },
   })
+  const voice = net && createVoice({
+    on: settings.voice === true, send: net.voice, say: (text) => chat.add(text),
+    onChange() {
+      const all = voice?.others() ?? [], mine = !!voice?.talking
+      $('talk').textContent = [mine && '🎤 You', ...all.map((p, i) => p?.talks && `🔊 ${names[i]}`)].filter(Boolean).join(' · ')
+      $('t-talk').hidden = !voice?.on; $('t-talk').classList.toggle('on', mine)
+      $('mutes').replaceChildren(...all.flatMap((p, i) => { if (!p) return []; const b = document.createElement('button'); b.type = 'button'; b.textContent = `${p.muted ? 'Unmute' : 'Mute'} ${names[i]}`; b.onclick = () => voice.mute(p.who); return [b] }))
+    },
+  })
+  $('s-voice').checked = settings.voice === true
+  $('s-voice').onchange = (e) => { settings.voice = e.target.checked; e.target.blur(); voice?.set(settings.voice); localStorage.setItem('bloodcraft', JSON.stringify(settings)) }
   if (net) {
     const words = w.alloc(32768 * 4)
     net.start({
       welcome(m) {
         const p = w.alloc(m.changed.length * 4 + 4)
         try { w.view('i32', p, m.changed.length).set(m.changed); e.bc_visit(h, p, m.changed.length) } catch (err) { return fail(w.trap(err)) }
-        seq = 0; stream.reset(); $('line').hidden = true
+        seq = 0; stream.reset(); $('line').hidden = true; $('voice').hidden = !m.voice; voice.welcome(m.voice)
       },
       state(d) {
         if (stopped) return
         try { w.view('u32', words, d.length).set(d); if (!e.bc_apply(h, words, d.length)) throw Error('The server sent something unreadable.') } catch (err) { fail(w.trap(err)) }
       },
-      chat: (text) => chat.add(text),
+      chat: (text) => chat.add(text), voice: voice.take,
       names(list, skins) { names = list; if (!stopped) skins.forEach((k, i) => e.bc_skin(h, i, k)); $('saved').textContent = `${list.filter(Boolean).length} of 4 players here. The world goes on while this menu is open.` },
     })
     $('link').hidden = false; $('quit').textContent = 'Leave'
@@ -190,11 +202,12 @@ async function play(seed, net, me, land) {
   }
   const labels = Array.from({ length: 4 }, () => { const d = document.createElement('div'); d.hidden = true; $('names').append(d); return d }), friends = w.alloc(128)
   function label(t) {
+    const mouths = voice.others()
     const n = e.bc_friends(h, t, friends, 16), v = w.view('f64', friends, 16)
     labels.forEach((d, i) => {
       const p = i < n && renderer.project(v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3])
       d.hidden = !p || p[2] > 64 || !names[v[i * 4]]; if (d.hidden) return
-      d.textContent = names[v[i * 4]]
+      d.textContent = names[v[i * 4]] + (mouths[v[i * 4]]?.talks ? ' 🔊' : '')
       d.style.transform = `translate(${p[0] * innerWidth}px,${p[1] * innerHeight}px) translate(-50%,-100%)`
     })
   }
@@ -206,7 +219,7 @@ async function play(seed, net, me, land) {
   const pause = () => { if (paused || stopped) return; chat.close(); paused = true; input.release(); $('menu').hidden = false; document.exitPointerLock?.(); save() }
   const resume = () => { paused = false; $('menu').hidden = true; audio.start(); if (!screen && !dead) lock() }
   input = createInput({
-    canvas, touch: $('touch'), settings, active,
+    canvas, touch: $('touch'), settings, active, talk: (v) => voice?.talk(v),
     on: (k) => {
       if (stopped || dead) return false
       if (k === 'Throw' || k === 'ThrowAll') act(4, k === 'Throw' ? 0 : 1, 0)
@@ -311,7 +324,7 @@ async function play(seed, net, me, land) {
   }
   // tests and benchmarks drive the same instance
   let shown = 0
-  if (q.has('debug')) window.game = { w, h, boxPtr: boxes, boxes: () => shown, input: input.state, save, resume, hud: () => w.view('u32', hud, HUD).slice(), view: () => w.view('f64', view, 12).slice(), saveBuf, SAVE, len, net, names: () => names }
+  if (q.has('debug')) window.game = { w, h, boxPtr: boxes, boxes: () => shown, input: input.state, save, resume, hud: () => w.view('u32', hud, HUD).slice(), view: () => w.view('f64', view, 12).slice(), saveBuf, SAVE, len, net, voice, names: () => names }
   if (net) resume()
   requestAnimationFrame(frame)
 }

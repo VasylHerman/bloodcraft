@@ -9,13 +9,13 @@
 <div id="water"></div><div id="hurt"></div><div id="sleep"></div>
 <div id="hud" hidden>
   <div id="names"></div>
-  <div id="cross"></div><div id="hand"></div><div id="label"></div><div id="note"></div>
+  <div id="cross"></div><div id="hand"></div><div id="label"></div><div id="talk"></div><div id="note"></div>
   <div id="stats"><div id="left"><div id="armor" class="pips" hidden></div><div id="health" class="pips"></div></div><div id="right"><div id="air" class="pips" hidden></div><div id="hunger" class="pips"></div></div></div>
   <div id="bar"></div>
 </div>
 <div id="touch" hidden>
   <div id="stick"><i></i></div>
-  <div id="acts"><button data-bit="attack">Dig</button><button data-bit="use">Use</button><button data-bit="sneak">Sneak</button><button data-bit="jump">Jump</button></div>
+  <div id="acts"><button id="t-talk" hidden>Talk</button><button data-bit="attack">Dig</button><button data-bit="use">Use</button><button data-bit="sneak">Sneak</button><button data-bit="jump">Jump</button></div>
   <div id="tools"><button id="t-chat">Chat</button><button id="t-bag">Bag</button><button id="t-menu">Menu</button></div>
 </div>
 <div id="chat"><div></div><form hidden><input autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Chat"></form></div>
@@ -37,6 +37,7 @@
     <label>Volume <output></output><input type="range" id="s-volume" min="0" max="1" step="0.05"></label>
     <label><input type="checkbox" id="s-hop"> Auto-Jump</label>
     <label>Skin others see <select id="s-skin"><option value="0">Normal</option><option value="1">Emo</option></select></label>
+    <div id="voice" hidden><label><input type="checkbox" id="s-voice"> Voice chat (hold V or Talk)</label><div id="mutes"></div></div>
   </fieldset>
   <p class="keys">WASD move · Space jump · Shift sneak · double W or R sprint · mouse left dig/hit, right use/place · E inventory · Q throw · T chat · / command · 1–9 or wheel select · Esc menu</p>
   <p id="saved"></p><button id="quit" hidden>Save and leave</button>

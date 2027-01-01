@@ -2,6 +2,7 @@
 import { World } from './world.mjs'
 import { LAND } from '../web/wasm.js'
 import { tidy } from '../web/commands.js'
+import { createVoice } from './voice.mjs'
 import { memoryStore, postgresStore } from './store.mjs'
 
 const env = process.env, TICK = 50, SAVE_MS = Number(env.SAVE_MS ?? 10000)
@@ -9,7 +10,7 @@ const MAX = { sockets: 40, perIp: 8, open: 6, worlds: 500, newPerHour: 10, burst
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 const hash = (s) => new Bun.CryptoHasher('sha256').update(s).digest('hex')
 const wasm = await Bun.file(new URL('../web/game.wasm', import.meta.url)).arrayBuffer(), version = hash(wasm).slice(0, 16)
-const module = await WebAssembly.compile(wasm)
+const module = await WebAssembly.compile(wasm), voice = createVoice(env, log)
 
 let store
 for (let i = 0; !store; i++) {
@@ -26,7 +27,7 @@ async function enter(peer, m) {
   if (m.v !== version) return peer.close(4007, 'The game was updated. Reload the page.')
   peer.key = hash(m.key)
   peer.name = String(m.name ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 16) || 'Player'
-  peer.skin = m.skin === 1 ? 1 : 0
+  peer.skin = m.skin === 1 ? 1 : 0; peer.canTalk = voice.ready
   const row = await store.find(hash(m.world))
   if (!row) return peer.close(4001, 'There is no world behind this link.')
   if (!worlds.has(row.id)) {
@@ -89,7 +90,7 @@ const server = Bun.serve({
     return json({ error: 'not found' }, 404)
   },
   websocket: {
-    maxPayloadLength: 1024, idleTimeout: 30, backpressureLimit: MAX.buffered, closeOnBackpressureLimit: true,
+    maxPayloadLength: 16384, idleTimeout: 30, backpressureLimit: MAX.buffered, closeOnBackpressureLimit: true,
     open(ws) {
       const p = ws.data
       p.send = (m) => { if (p.open) ws.send(m) }
@@ -103,7 +104,7 @@ const server = Bun.serve({
       if (--p.tokens < 0) return p.close(4004, 'Your browser sent too much.')
       if (typeof m === 'string') {
         if (p.world) {
-          let text = ''; try { const o = JSON.parse(m); if (o.t === 'skin') return p.world.dress(p, o.skin); if (o.t === 'chat') text = tidy(o.text) } catch { /* nothing to say */ }
+          let text = ''; try { const o = JSON.parse(m); if (voice.take(p, o)) return; if (o.t === 'skin') return p.world.dress(p, o.skin); if (o.t === 'chat') text = tidy(o.text) } catch { /* nothing to say */ }
           if (!text) return
           p.talk = Math.min((p.talk ?? 5) + (t - (p.talked ?? t)) / 500, 5); p.talked = t
           if (p.talk < 1) return p.send(JSON.stringify({ t: 'chat', text: 'Too fast. Wait a moment.' }))

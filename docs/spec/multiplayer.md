@@ -54,7 +54,7 @@ Nobody sees their own skin, as there is no view from outside.
 | Saving | every 10 s, when the last player leaves and on shutdown, in one transaction; what fails waits for the next try while play goes on | tests/store.mjs |
 | Lost line | the page keeps trying; the world is loaded again from scratch on return | tests/delay.mjs |
 | Bad messages | close that connection only; if the module ever traps, the world restarts from its last save | tests/server.mjs, mangled states and players are refused or harmless |
-| Limits | 4 players a world, 40 connections, 8 per address, 6 open worlds, 500 worlds, 10 new worlds per address an hour, 1 KB a message, 80 messages a second | tests/server.mjs |
+| Limits | 4 players a world, 40 connections, 8 per address, 6 open worlds, 500 worlds, 10 new worlds per address an hour, 16 KB a message, 80 messages a second | tests/server.mjs |
 
 There are no database backups.
 

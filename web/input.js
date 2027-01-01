@@ -3,7 +3,7 @@ export const BIT = { forward: 1, back: 2, left: 4, right: 8, jump: 16, sneak: 32
 // no Ctrl: Ctrl+W closes the tab
 const KEYS = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8, Space: 16, ShiftLeft: 32, KeyR: 64 }
 
-export function createInput({ canvas, touch, settings, active, on }) {
+export function createInput({ canvas, touch, settings, active, on, talk }) {
   const s = { yaw: 0, pitch: 0, buttons: 0, pressed: 0, selected: 0 }
   let lastW = -1e9
   const down = (b) => { s.buttons |= b; s.pressed |= b }
@@ -12,7 +12,7 @@ export function createInput({ canvas, touch, settings, active, on }) {
     s.yaw = (s.yaw - dx * k * settings.sensitivity) % (Math.PI * 2)
     s.pitch = Math.max(-1.57, Math.min(1.57, s.pitch - dy * k * settings.sensitivity))
   }
-  const release = () => { s.buttons = 0; s.pressed = 0 }
+  const release = () => { s.buttons = 0; s.pressed = 0; talk(false) }
 
   addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return
@@ -25,9 +25,10 @@ export function createInput({ canvas, touch, settings, active, on }) {
       if (b === 1) { const t = performance.now(); if (t - lastW < 300) down(BIT.sprint); lastW = t }
       down(b)
     } else if (/^Digit[1-9]$/.test(e.code)) s.selected = Number(e.code[5]) - 1
+    else if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) talk(true) }
     else if (e.code === 'KeyQ') { e.preventDefault(); on(e.shiftKey ? 'ThrowAll' : 'Throw') }
   })
-  addEventListener('keyup', (e) => { const b = KEYS[e.code]; if (b) up(b === 1 ? BIT.forward | BIT.sprint : b) })
+  addEventListener('keyup', (e) => { if (e.code === 'KeyV') talk(false); const b = KEYS[e.code]; if (b) up(b === 1 ? BIT.forward | BIT.sprint : b) })
   addEventListener('blur', release)
 
   const MOUSE = { 0: BIT.attack, 2: BIT.use }
@@ -64,6 +65,9 @@ export function createInput({ canvas, touch, settings, active, on }) {
     const off = () => { if (b !== BIT.sneak) up(b) }
     el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off)
   }
+  const mouth = touch.querySelector('#t-talk'), quiet = () => talk(false)
+  mouth.addEventListener('pointerdown', (e) => { e.preventDefault(); mouth.setPointerCapture(e.pointerId); if (active()) talk(true) })
+  mouth.addEventListener('pointerup', quiet); mouth.addEventListener('pointercancel', quiet)
   const fingers = new Map()
   canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]) } })
   canvas.addEventListener('pointermove', (e) => {

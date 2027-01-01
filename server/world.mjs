@@ -34,7 +34,7 @@ export class World {
     this.drain()
     Object.assign(peer, { place: i, queue: [], inputs: 0, allow: 5, idle: 0, seq: 0, yaw: 0, pitch: 0 })
     this.players.set(i, peer)
-    peer.send(JSON.stringify({ t: 'welcome', seed: this.seed, land: this.land, you: i, changed: [...this.changed].flatMap(k => k.split(',').map(Number)) }))
+    peer.send(JSON.stringify({ t: 'welcome', seed: this.seed, land: this.land, you: i, voice: peer.canTalk, changed: [...this.changed].flatMap(k => k.split(',').map(Number)) }))
     this.names()
     peer.dead = this.where(i)[3]
     this.tell(`${peer.name} joined.`)
@@ -45,6 +45,11 @@ export class World {
     const names = Array.from({ length: PLAYERS }, (_, i) => this.players.get(i)?.name ?? '')
     const skins = Array.from({ length: PLAYERS }, (_, i) => this.players.get(i)?.skin ?? 0)
     for (const p of this.players.values()) p.send(JSON.stringify({ t: 'names', names, skins }))
+  }
+  // `who` stays the same when a player returns
+  voices() {
+    const people = Array.from({ length: PLAYERS }, (_, i) => { const p = this.players.get(i); return p?.voice ? { id: p.voice, who: new Bun.CryptoHasher('sha256').update(`${this.id} ${p.key}`).digest('hex').slice(0, 16) } : null })
+    for (const p of this.players.values()) if (p.voice) p.send(JSON.stringify({ t: 'voice', people }))
   }
   dress(peer, skin) { if (skin !== peer.skin && (skin === 0 || skin === 1)) { peer.skin = skin; this.names() } }
 
@@ -74,7 +79,7 @@ export class World {
       this.keep(peer)
       this.e.bc_leave(this.h, peer.place)
     })
-    this.names(); this.tell(`${peer.name} left.`)
+    this.names(); if (peer.voice) this.voices(); this.tell(`${peer.name} left.`)
   }
 
   keep(peer) {
